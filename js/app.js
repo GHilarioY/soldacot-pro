@@ -43,8 +43,19 @@
     if (!prices) prices = D.PRICES.map(p => ({ ...p, hist: p.hist.map(h => ({ ...h })) }));
     else D.PRICES.forEach(d => { if (!prices.find(p => p.id === d.id)) prices.push({ ...d, hist: d.hist.map(h => ({ ...h })) }); });
     S.rules = rules; S.prices = prices; S.empresa = empresa || { ...D.EMPRESA };
+    if (((await DB.get('dataVersion')) || 1) < D.DATA_VERSION) await migrate();
     S.quotes = await DB.quotes();
     index();
+  }
+  // Datos nuevos de Angel (v2): reemplaza lo que vino de fábrica y respeta lo que el usuario cambió o agregó.
+  async function migrate() {
+    S.rules = D.RULES.map(d => { const r = S.rules.find(x => x.id === d.id); return r && r.origen === 'propio' ? { ...d, value: r.value, origen: 'propio' } : { ...d }; });
+    const own = p => (p.hist || []).filter(h => h.estado === 'propio');
+    S.prices = D.PRICES.map(d => { const p = S.prices.find(x => x.id === d.id); return { ...d, hist: d.hist.map(h => ({ ...h })).concat(p ? own(p) : []) }; })
+      .concat(S.prices.filter(p => p.custom));
+    if (S.empresa.direccion === 'La Merced, Chanchamayo') S.empresa.direccion = D.EMPRESA.direccion;
+    await DB.set('rules', S.rules); await DB.set('prices', S.prices); await DB.set('empresa', S.empresa);
+    await DB.set('dataVersion', D.DATA_VERSION);
   }
   const saveRules = () => { index(); return DB.set('rules', S.rules); };
   const savePrices = () => { index(); return DB.set('prices', S.prices); };
@@ -142,7 +153,8 @@
         '<label class="field" style="margin-bottom:0"><span>Lugar de la obra</span><input class="input" data-f="lugar" value="' + esc(q.lugar) + '" placeholder="Distrito o dirección" autocomplete="off"></label></div>' +
         '<div class="lbl">Fotos</div><div class="photos" style="margin-bottom:12px">' + photoBox('croquis', 'Croquis', 'Foto del dibujo con medidas', q.fotos.croquis, u1) + photoBox('antes', 'Foto del lugar', 'Queda como foto de antes', q.fotos.antes, u2) + '</div>' +
         '<div class="lbl">¿Dónde se apoya el techo?</div>' + seg('soporte', q.soporte, [{ v: 'columnas', l: 'Hay columnas', s: 'se apoya en ellas' }, { v: 'postes', l: 'Sin columnas', s: 'van postes nuevos' }]) +
-        '<div class="card">' + stepper('km', q.km, 'Distancia desde el taller', 'Para el traslado', 1, 0, 300, 0, 'km') + '</div>';
+        '<div class="lbl">Traslado, ida y vuelta</div>' + seg('trasZona', q.trasZona || 'lm', [{ v: 'lm', l: 'La Merced', s: money(S.R.trasLM) }, { v: 'sr', l: 'San Ramón', s: money(S.R.trasSR) }, { v: 'otro', l: 'Otro lugar', s: 'tú pones el monto' }, { v: 'no', l: 'Sin cobro' }]) +
+        (q.trasZona === 'otro' ? '<div class="card"><label class="field" style="margin-bottom:0"><span>Monto del traslado (S/)</span><input class="input" data-f="trasMonto" data-num="1" data-min="0" data-max="5000" inputmode="decimal" value="' + (q.trasMonto == null ? '' : q.trasMonto) + '" placeholder="Ej.: 60"></label></div>' : '');
     } else if (s === 2) {
       body = '<div class="lbl">Forma del techo</div>' + seg('tipo', q.tipo, [{ v: 'una', l: 'Una agua', icon: 'M4 20 L4 8 L40 14 L40 20' }, { v: 'dos', l: 'Dos aguas', icon: 'M4 20 L4 14 L22 4 L40 14 L40 20' }, { v: 'tir', l: 'Tirolés', icon: 'M6 20 L6 14 L22 2 L38 14 L38 20' }]) +
         '<div class="card">' + stepper('largo', q.largo, 'Largo', 'Medida del croquis', 0.1, 1, 40, 2, 'm') + stepper('ancho', q.ancho, 'Ancho', 'Medida del croquis', 0.1, 1, 30, 2, 'm') +
@@ -158,7 +170,7 @@
           (q.soporte === 'postes' ? stepper('postes', q.postes, 'Postes nuevos', 'Cantidad total', 1, 2, 40, 0, 'und') : '') + '</div>' : '');
     } else {
       const rv = [
-        ['Cliente y lugar', [q.cliente || 'Sin nombre', q.telefono, q.lugar, q.km + ' km', q.fotos.croquis ? 'croquis ✓' : 'sin croquis', q.fotos.antes ? 'foto ✓' : 'sin foto'].filter(Boolean).join(' · '), 1],
+        ['Cliente y lugar', [q.cliente || 'Sin nombre', q.telefono, q.lugar, 'traslado ' + ({ lm: 'La Merced', sr: 'San Ramón', otro: 'otro lugar', no: 'sin cobro' }[q.trasZona || 'lm']), q.fotos.croquis ? 'croquis ✓' : 'sin croquis', q.fotos.antes ? 'foto ✓' : 'sin foto'].filter(Boolean).join(' · '), 1],
         ['Medidas y forma', TIPO[q.tipo] + ' · ' + (+q.largo).toFixed(2) + ' × ' + (+q.ancho).toFixed(2) + ' m · pendiente ' + q.pend + '% · vuelo ' + (+q.vuelo).toFixed(2) + ' m', 2],
         ['Estructura y acabados', (q.soporte === 'postes' ? q.postes + ' postes nuevos' : 'Sobre columnas existentes') + ' · ' + (q.cubierta === 'ondulada' ? 'calamina ondulada' : 'calaminón TR5') + ' · ' + (q.canaleta === 'si' ? q.canalM + ' m de canaleta' : 'sin canaleta') + ' · piso ' + q.piso + ' · dificultad ' + q.dif + ' · pintura ' + q.pintura, 3]];
       body = '<p class="muted" style="margin-bottom:12px">Revisa los datos. Toca una sección para cambiarla.</p><div class="card tight list">' +
@@ -203,7 +215,8 @@
     let body = '';
     if (tab === 'mat') {
       const grupos = [...new Set(c.lines.map(l => l.grupo))];
-      const relRules = { mano: ['manoM2'].concat(q.piso > 1 ? ['fPiso' + q.piso] : []).concat(q.dif !== 'baja' ? [q.dif === 'media' ? 'fDifMedia' : 'fDifAlta'] : []), ayudante: ['jornal', 'm2Dia'], traslado: ['costoKm', 'kmLibres'] };
+      const relRules = { mano: ['manoM2'].concat(q.piso > 1 ? ['fPiso' + q.piso] : []).concat(q.dif !== 'baja' ? [q.dif === 'media' ? 'fDifMedia' : 'fDifAlta'] : []), ayudante: ['jornal', 'm2Dia'], traslado: [q.trasZona === 'sr' ? 'trasSR' : 'trasLM'] };
+      if (q.soporte === 'postes') relRules.mano.push('plantarPoste');
       body = summary(q, c) +
         '<div class="card tight list">' + grupos.map(g => '<div class="gh">' + esc(g) + '</div>' + c.lines.filter(l => l.grupo === g).map(l => {
           const o = l.tipo === 'material' ? l.origen : (l.costo == null ? 'falta' : ruleOrig(relRules[l.tipo] || []));
@@ -352,7 +365,7 @@
       '<h2>Copia de seguridad</h2><div class="card"><p class="muted" style="margin-bottom:10px">Todo se guarda solo en este celular. Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
       '<div class="btns"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div></div>' +
       '<button class="btn block danger" data-act="wipe" style="margin-top:6px">Borrar todos los datos de este celular</button>' +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v1.0 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v1.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       nav('set');
   }
 
@@ -450,7 +463,7 @@
       q[f] = t.type === 'checkbox' ? t.checked : (f === 'cobrado' ? (t.value.trim() === '' ? null : num(t.value, null)) : t.value);
       await saveQ(q, f === 'factura' || f === 'estado'); if (f === 'cobrado') toast('Monto guardado'); return; }
     if (t.dataset.rule) { const r = S.rules.find(x => x.id === t.dataset.rule), v = t.value.trim() === '' ? null : num(t.value, r.value);
-      if (v === r.value) return; if (v == null && r.id !== 'costoKm') { t.value = r.value; return; }
+      if (v === r.value) return; if (v == null) { t.value = r.value; return; }
       r.value = v; r.origen = 'propio'; await saveRules(); render(); toast('Regla guardada'); return; }
     if (t.dataset.photo) { const file = t.files && t.files[0]; if (!file) return;
       try {

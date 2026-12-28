@@ -1,8 +1,11 @@
 /* SoldaCot Pro · datos iniciales.
    Precios: del expediente de Multiservicios Angel (ago–nov 2026), guardados como históricos.
-   Reglas: cada una dice de dónde sale (expediente, dato de Angel o ejemplo para confirmar). */
+   Reglas: cada una dice de dónde sale (expediente, dato de Angel o ejemplo para confirmar).
+   v2 (27 dic 2026): precios y reglas que dio Angel. */
 (function (root) {
   'use strict';
+
+  const DATA_VERSION = 2;
 
   // origen: 'expediente' (archivo MD), 'angel' (lo dijo Angel), 'ejemplo' (falta confirmar), 'propio' (lo cambió el usuario en la app)
   const RULES = [
@@ -11,20 +14,21 @@
     { id: 'fPiso3', grupo: 'Mano de obra', label: 'Factor 3.er piso o más', unit: '×', value: 1.3, origen: 'ejemplo', step: 0.05 },
     { id: 'fDifMedia', grupo: 'Mano de obra', label: 'Factor dificultad media', unit: '×', value: 1.15, origen: 'ejemplo', step: 0.05 },
     { id: 'fDifAlta', grupo: 'Mano de obra', label: 'Factor dificultad alta', unit: '×', value: 1.3, origen: 'ejemplo', step: 0.05 },
+    { id: 'plantarPoste', grupo: 'Mano de obra', label: 'Plantado de cada poste nuevo', unit: 'S/', value: 40, origen: 'angel', step: 5 },
     { id: 'jornal', grupo: 'Mano de obra', label: 'Jornal del ayudante por día', unit: 'S/', value: 90, origen: 'angel', step: 5 },
-    { id: 'm2Dia', grupo: 'Mano de obra', label: 'm² de techo que avanzan por día', unit: 'm²', value: 10, origen: 'ejemplo', step: 1 },
+    { id: 'm2Dia', grupo: 'Mano de obra', label: 'm² de techo que avanzan por día', unit: 'm²', value: 10, origen: 'angel', step: 1 },
 
-    { id: 'sepCorreas', grupo: 'Estructura', label: 'Separación entre correas', unit: 'm', value: 0.9, origen: 'ejemplo', step: 0.05 },
-    { id: 'sepVigas', grupo: 'Estructura', label: 'Separación entre vigas / tijerales', unit: 'm', value: 3, origen: 'ejemplo', step: 0.25 },
-    { id: 'altPoste', grupo: 'Estructura', label: 'Altura de cada poste nuevo', unit: 'm', value: 3, origen: 'ejemplo', step: 0.1 },
+    { id: 'sepCorreas', grupo: 'Estructura', label: 'Separación entre correas', unit: 'm', value: 1.7, origen: 'angel', step: 0.05 },
+    { id: 'sepVigas', grupo: 'Estructura', label: 'Separación entre vigas / tijerales', unit: 'm', value: 3, origen: 'angel', step: 0.25 },
+    { id: 'altPoste', grupo: 'Estructura', label: 'Altura del poste en la parte más baja', unit: 'm', value: 2.8, origen: 'angel', step: 0.1 },
     { id: 'merma', grupo: 'Estructura', label: 'Merma de fierro y calamina', unit: '%', value: 5, origen: 'ejemplo', step: 1 },
     { id: 'pernosApoyo', grupo: 'Estructura', label: 'Pernos de expansión por apoyo', unit: 'und', value: 4, origen: 'ejemplo', step: 1 },
 
     { id: 'porPlanchaOnd', grupo: 'Cobertura', label: 'Autoperforantes por plancha ondulada', unit: 'und', value: 10, origen: 'angel', step: 1 },
     { id: 'porPlanchaTR5', grupo: 'Cobertura', label: 'Autoperforantes por plancha TR5', unit: 'und', value: 15, origen: 'angel', step: 1 },
-    { id: 'utilOndW', grupo: 'Cobertura', label: 'Ancho útil calamina ondulada', unit: 'm', value: 0.72, origen: 'ejemplo', step: 0.01 },
-    { id: 'utilTR5W', grupo: 'Cobertura', label: 'Ancho útil calaminón TR5', unit: 'm', value: 1.0, origen: 'ejemplo', step: 0.01 },
-    { id: 'utilL', grupo: 'Cobertura', label: 'Largo útil de plancha (3.60 m menos traslape)', unit: 'm', value: 3.4, origen: 'ejemplo', step: 0.05 },
+    { id: 'utilOndW', grupo: 'Cobertura', label: 'Ancho útil calamina ondulada', unit: 'm', value: 0.7, origen: 'angel', step: 0.01 },
+    { id: 'utilTR5W', grupo: 'Cobertura', label: 'Ancho útil calaminón TR5 (1.10 m total)', unit: 'm', value: 1.0, origen: 'angel', step: 0.01 },
+    { id: 'utilL', grupo: 'Cobertura', label: 'Largo útil de plancha (3.60 m menos 15 cm de traslape)', unit: 'm', value: 3.45, origen: 'angel', step: 0.05 },
 
     { id: 'rendZinc', grupo: 'Pintura', label: 'Rendimiento zincromato', unit: 'm²/gal', value: 25, origen: 'expediente', step: 1 },
     { id: 'manosZinc', grupo: 'Pintura', label: 'Manos de zincromato', unit: 'manos', value: 1, origen: 'ejemplo', step: 1 },
@@ -35,8 +39,8 @@
     { id: 'kgSold', grupo: 'Consumibles', label: 'kg de fierro por cada kg de soldadura', unit: 'kg', value: 50, origen: 'ejemplo', step: 5 },
     { id: 'barrasDisco', grupo: 'Consumibles', label: 'Barras por cada disco de corte', unit: 'barras', value: 6, origen: 'ejemplo', step: 1 },
 
-    { id: 'costoKm', grupo: 'Traslado y precio final', label: 'Costo de traslado por km', unit: 'S/', value: null, origen: 'ejemplo', step: 0.5 },
-    { id: 'kmLibres', grupo: 'Traslado y precio final', label: 'km sin cobro de traslado', unit: 'km', value: 0, origen: 'ejemplo', step: 1 },
+    { id: 'trasLM', grupo: 'Traslado y precio final', label: 'Traslado en La Merced, ida y vuelta', unit: 'S/', value: 25, origen: 'angel', step: 5 },
+    { id: 'trasSR', grupo: 'Traslado y precio final', label: 'Traslado a San Ramón, ida y vuelta', unit: 'S/', value: 35, origen: 'angel', step: 5 },
     { id: 'margen', grupo: 'Traslado y precio final', label: 'Margen de ganancia', unit: '%', value: 0, origen: 'ejemplo', step: 1 },
     { id: 'igv', grupo: 'Traslado y precio final', label: 'IGV cuando hay factura', unit: '%', value: 18, origen: 'expediente', step: 1 },
     { id: 'validez', grupo: 'Traslado y precio final', label: 'Validez de la proforma', unit: 'días', value: 15, origen: 'ejemplo', step: 1 }
@@ -44,6 +48,7 @@
 
   // kgm = kg por metro, perim = metros de superficie a pintar por metro de perfil
   const h = (precio, fecha, proveedor) => ({ precio, fecha, proveedor, estado: 'historico' });
+  const a = (precio, nota) => ({ precio, fecha: '2026-12-27', proveedor: nota ? 'Dato de Angel · ' + nota : 'Dato de Angel', estado: 'angel' });
   const PRICES = [
     { id: 'tubo21', cat: 'Tubos', nombre: 'Tubo rect. 2″×1″×1.5 mm', unidad: 'barra 6 m', kgm: 1.724, perim: 0.1524,
       hist: [h(40.2, '2026-09-07', 'Texas City Homecenter Chanchamayo'), h(55.2, '2026-10-06', 'Texas City Selva')],
@@ -54,21 +59,21 @@
     { id: 't4060b', cat: 'Tubos', nombre: 'Tubo rect. 40×60×1.5 mm', unidad: 'barra 6 m', hist: [h(48.8, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'tred', cat: 'Tubos', nombre: 'Tubo redondo 1½″ × 1.8 mm', unidad: 'barra 6 m', hist: [h(48, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'ang2', cat: 'Tubos', nombre: 'Ángulo 2″ × 1/8″', unidad: 'media barra', hist: [h(30.5, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 'cal', cat: 'Coberturas', nombre: 'Calamina ondulada 0.80×3.60×0.30 mm', unidad: 'plancha', hist: [], nota: 'Falta precio, ancho útil y traslape.' },
-    { id: 'tr5', cat: 'Coberturas', nombre: 'Calaminón TR5 1.10×3.60×0.30 mm', unidad: 'plancha', hist: [], nota: 'Falta precio y confirmar si 1.10 m es ancho total o útil.' },
-    { id: 'cumb', cat: 'Coberturas', nombre: 'Cumbrera', unidad: 'm', hist: [] },
-    { id: 'canal', cat: 'Coberturas', nombre: 'Canaleta', unidad: 'm', hist: [] },
+    { id: 'cal', cat: 'Coberturas', nombre: 'Calamina ondulada 0.80×3.60×0.30 mm', unidad: 'plancha', hist: [a(30)], nota: 'Ancho útil 0.70 m y traslape de 15 cm (en Ajustes).' },
+    { id: 'tr5', cat: 'Coberturas', nombre: 'Calaminón TR5 1.10×3.60×0.30 mm', unidad: 'm²', anchoHoja: 1.1, hist: [a(15)], nota: 'Se vende por m² y se corta a la medida del techo: cada hoja mide 1.10 m de ancho (1.00 m útil) por el largo del faldón.' },
+    { id: 'cumb', cat: 'Coberturas', nombre: 'Cumbrera', unidad: 'pieza de 3 m', pieza: 3, hist: [a(22.3)], nota: 'Angel dio "22 30": confirmar si es S/ 22.30.' },
+    { id: 'canal', cat: 'Coberturas', nombre: 'Canaleta', unidad: 'pieza de 3 m', pieza: 3, hist: [a(35)] },
     { id: 'plan', cat: 'Coberturas', nombre: 'Plancha acanalada negra 1/27″', unidad: 'plancha', hist: [h(105, '2026-11-01', 'Materiales Bastidas')] },
-    { id: 'zinc', cat: 'Pintura', nombre: 'Zincromato', unidad: '¼ gal', hist: [h(14.1, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 'anti', cat: 'Pintura', nombre: 'Anticorrosivo', unidad: 'galón', hist: [h(40.9, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 'esm', cat: 'Pintura', nombre: 'Esmalte / gloss Anypsa X3', unidad: 'galón', hist: [] },
-    { id: 'thin', cat: 'Pintura', nombre: 'Thinner', unidad: 'galón', hist: [] },
-    { id: 'auto', cat: 'Fijación', nombre: 'Autoperforante 1″ × 10', unidad: 'ciento', hist: [h(9, '2026-11-01', 'R&A E.I.R.L.')] },
+    { id: 'zinc', cat: 'Pintura', nombre: 'Zincromato', unidad: 'galón', hist: [h(56.4, '2026-11-01', 'Expediente: S/ 14.10 el ¼ gal'), a(40)] },
+    { id: 'anti', cat: 'Pintura', nombre: 'Anticorrosivo', unidad: 'galón', hist: [h(40.9, '2026-11-01', 'Expediente ago–nov 2026'), a(40)] },
+    { id: 'esm', cat: 'Pintura', nombre: 'Esmalte / gloss Anypsa X3', unidad: 'galón', hist: [], nota: 'Angel dice que casi no se usa: solo para pintura de acabado.' },
+    { id: 'thin', cat: 'Pintura', nombre: 'Thinner', unidad: 'galón', hist: [a(30)] },
+    { id: 'auto', cat: 'Fijación', nombre: 'Autoperforante 10 × 1″', unidad: 'ciento', hist: [h(9, '2026-11-01', 'R&A E.I.R.L.')] },
     { id: 'torn', cat: 'Fijación', nombre: 'Tornillo para placa', unidad: 'millar', hist: [h(16.7, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 'perno', cat: 'Fijación', nombre: 'Perno de expansión ½″', unidad: 'und', hist: [] },
-    { id: 'apoyo', cat: 'Fijación', nombre: 'Placa y anclaje a columna existente', unidad: 'apoyo', hist: [] },
+    { id: 'perno', cat: 'Fijación', nombre: 'Perno de expansión ½″ × 4″', unidad: 'und', hist: [a(0.8, 'S/ 80 el ciento')] },
+    { id: 'apoyo', cat: 'Fijación', nombre: 'Placa de anclaje ¼″', unidad: 'placa', hist: [a(20)] },
     { id: 'sold', cat: 'Soldadura', nombre: 'Soldadura Punto Azul', unidad: 'kg', hist: [h(18, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 'disc', cat: 'Soldadura', nombre: 'Disco de corte / desbaste', unidad: 'und', hist: [] }
+    { id: 'disc', cat: 'Soldadura', nombre: 'Disco de corte metal 4½″', unidad: 'caja de 10', porCaja: 10, hist: [a(20)] }
   ];
 
   const REF_JOBS = [
@@ -79,16 +84,16 @@
     { n: 'Rejilla de rampa', d: '0.80 × 0.70 m', p: 110, u: '0.56 m²' }
   ];
 
-  const EMPRESA = { nombre: 'Multiservicios Angel', ruc: '', telefono: '', direccion: 'La Merced, Chanchamayo', pie: 'Gracias por su confianza.' };
+  const EMPRESA = { nombre: 'Multiservicios Angel', ruc: '', telefono: '', direccion: 'San Carlos, La Merced, Chanchamayo', pie: 'Gracias por su confianza.' };
 
   const NEW_QUOTE = () => ({
-    cliente: '', telefono: '', lugar: '', km: 0,
+    cliente: '', telefono: '', lugar: '', trasZona: 'lm', trasMonto: null,
     soporte: 'postes', postes: 4, tipo: 'dos', largo: 6, ancho: 4, pend: 20, vuelo: 0.3,
-    cubierta: 'ondulada', canaleta: 'si', canalM: 12, piso: 1, dif: 'media', pintura: 'acabado',
+    cubierta: 'ondulada', canaleta: 'si', canalM: 12, piso: 1, dif: 'media', pintura: 'normal',
     color: 'galv', factura: false, notas: '', estado: 'borrador', cobrado: null
   });
 
-  const api = { RULES, PRICES, REF_JOBS, EMPRESA, NEW_QUOTE };
+  const api = { DATA_VERSION, RULES, PRICES, REF_JOBS, EMPRESA, NEW_QUOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCData = api;
 })(typeof window !== 'undefined' ? window : globalThis);
