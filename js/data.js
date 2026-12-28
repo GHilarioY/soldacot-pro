@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  const DATA_VERSION = 2;
+  const DATA_VERSION = 3;
 
   // origen: 'expediente' (archivo MD), 'angel' (lo dijo Angel), 'ejemplo' (falta confirmar), 'propio' (lo cambió el usuario en la app)
   const RULES = [
@@ -61,7 +61,7 @@
     { id: 'ang2', cat: 'Tubos', nombre: 'Ángulo 2″ × 1/8″', unidad: 'media barra', hist: [h(30.5, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'cal', cat: 'Coberturas', nombre: 'Calamina ondulada 0.80×3.60×0.30 mm', unidad: 'plancha', hist: [a(30)], nota: 'Ancho útil 0.70 m y traslape de 15 cm (en Ajustes).' },
     { id: 'tr5', cat: 'Coberturas', nombre: 'Calaminón TR5 1.10×3.60×0.30 mm', unidad: 'm²', anchoHoja: 1.1, hist: [a(15)], nota: 'Se vende por m² y se corta a la medida del techo: cada hoja mide 1.10 m de ancho (1.00 m útil) por el largo del faldón.' },
-    { id: 'cumb', cat: 'Coberturas', nombre: 'Cumbrera', unidad: 'pieza de 3 m', pieza: 3, hist: [a(22.3)], nota: 'Angel dio "22 30": confirmar si es S/ 22.30.' },
+    { id: 'cumb', cat: 'Coberturas', nombre: 'Cumbrera 15 × 15 cm', unidad: 'pieza de 3 m', pieza: 3, hist: [{ precio: 30, fecha: '2026-12-27', proveedor: 'Dato de Angel', estado: 'angel' }] },
     { id: 'canal', cat: 'Coberturas', nombre: 'Canaleta', unidad: 'pieza de 3 m', pieza: 3, hist: [a(35)] },
     { id: 'plan', cat: 'Coberturas', nombre: 'Plancha acanalada negra 1/27″', unidad: 'plancha', hist: [h(105, '2026-11-01', 'Materiales Bastidas')] },
     { id: 'zinc', cat: 'Pintura', nombre: 'Zincromato', unidad: 'galón', hist: [h(56.4, '2026-11-01', 'Expediente: S/ 14.10 el ¼ gal'), a(40)] },
