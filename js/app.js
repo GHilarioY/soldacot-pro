@@ -405,7 +405,7 @@
       (open ? '<div style="padding:0 14px 14px">' + (p.nota ? '<div class="info">' + esc(p.nota) + '</div>' : '') +
         (hist.length ? '<div class="hist" style="margin-bottom:10px">' + hist.map(h => '<div class="h1"><span>' + fdate(h.fecha) + ' · ' + esc(h.proveedor || 'sin proveedor') + ' ' + chip(h.estado || 'propio') + (h.foto ? ' <button class="linkb" data-act="verFoto" data-id="' + esc(h.foto) + '">ver foto</button>' : '') + '</span><span class="row"><b class="money">' + money(h.precio) + '</b><button class="x" data-act="delHist" data-id="' + p.id + '" data-i="' + p.hist.indexOf(h) + '" aria-label="Borrar este precio">×</button></span></div>').join('') + '</div>' : '') +
         '<div class="grid2"><label class="field"><span>Precio nuevo (S/)</span><input class="input" id="np-p" inputmode="decimal" placeholder="0.00"></label><label class="field"><span>Fecha</span><input class="input" id="np-f" type="date" value="' + today() + '"></label></div>' +
-        '<label class="field"><span>Proveedor y sede</span><input class="input" id="np-v" placeholder="Ej.: Texas City La Merced"></label>' +
+        '<label class="field"><span>Proveedor y sede</span><input class="input" id="np-v" placeholder="Ej.: nombre de la ferretería"></label>' +
         '<button class="btn primary block" data-act="addPrice" data-id="' + p.id + '">Guardar precio</button>' +
         (p.custom ? '<button class="btn block danger" style="margin-top:8px" data-act="delMat" data-id="' + p.id + '">Quitar material</button>' : '') + '</div>' : '');
   }
@@ -483,7 +483,7 @@
       const n = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0).length;
       const avis = OCR.filas.filter(f => f.matId && (f.avisos || []).length).length;
       body = '<div class="info">Leí ' + OCR.filas.length + (OCR.filas.length === 1 ? ' línea' : ' líneas') + ' y reconocí ' + OCR.filas.filter(f => f.matId).length + ' de tus materiales. Solo se guardan las marcadas.' + (avis ? ' Mira las que tienen nota en rojo antes de guardar.' : '') + '</div>' +
-        '<div class="card"><label class="field"><span>Proveedor y sede</span><input class="input" data-ocrf="proveedor" value="' + esc(OCR.proveedor) + '" placeholder="Ej.: Texas City La Merced"></label>' +
+        '<div class="card"><label class="field"><span>Proveedor y sede</span><input class="input" data-ocrf="proveedor" value="' + esc(OCR.proveedor) + '" placeholder="Ej.: nombre de la ferretería"></label>' +
         '<label class="field" style="margin-bottom:0"><span>Fecha de la cotización</span><input class="input" type="date" data-ocrf="fecha" value="' + esc(OCR.fecha) + '"></label></div>' +
         (OCR.filas.length ? OCR.filas.map((f, i) => {
           const m = S.M[f.matId], ahora = m && m.precio != null ? money(m.precio) : null;

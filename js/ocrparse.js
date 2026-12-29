@@ -233,7 +233,7 @@
 
   function bloque(lines, prices) {
     const m = esCodigo(lines[0]);
-    let desc = norm(lines[0].slice(m.index + m[0].length)).replace(/\$(?=\d)/g, '5').replace(/[|_—–]+/g, ' ').replace(/\s+/g, ' ').trim();
+    let desc = norm(m ? lines[0].slice(m.index + m[0].length) : lines[0]).replace(/\$(?=\d)/g, '5').replace(/[|_—–]+/g, ' ').replace(/\s+/g, ' ').trim();
     // lo de abajo: cantidad, unidad, precio y total
     let resto = norm(lines.slice(1).join(' '));
     const up = unidadProv(resto);
@@ -244,6 +244,7 @@
       const ns = numeros(desc).filter(x => x.money);
       if (ns.length) { tokens = tokens.concat(ns.map(x => x.raw)); desc = desc.slice(0, ns[0].i).trim(); }
     }
+    desc = desc.replace(/^([^a-z0-9\s]*\S{0,1}[^a-z0-9\s]*\s+)+/, '').replace(/^[^a-z0-9]+/, '');
     // basura suelta al final de la línea (letras sueltas que deja una foto con fondo)
     desc = desc.replace(/(\s+\S{1,2})+\s*$/, '').trim();
     if (!/[a-z]{3}/.test(desc) || !tokens.length) return null;
@@ -253,6 +254,15 @@
     const mm = elegir(desc, prices);
     const leido = [desc.toUpperCase(), c.cant != null ? 'cant. ' + (+c.cant).toFixed(2) : '', up ? up.txt.toUpperCase() : '', 'precio ' + c.precio.toFixed(2), c.total != null ? 'total ' + c.total.toFixed(2) : ''].filter(Boolean).join(' · ');
     return { texto: leido, desc, precioProv: r2(c.precio), precio: r2(c.precio), cant: c.cant, total: c.total, dudoso: !!c.dudoso, leidos: c.leidos, up: up && up.u !== 'und' ? up : up, matId: mm.p ? mm.p.id : null, score: mm.score };
+  }
+
+  // Línea con solo cantidad, unidad y precios (sin descripción)
+  function soloNumeros(l) {
+    let t = norm(l);
+    const up = unidadProv(t); if (up) t = t.replace(up.txt, ' ');
+    const nums = (t.match(/\d[\d.,:]*\d|\d/g) || []).length + (up ? 1 : 0);
+    const letras = t.replace(/\b(und|unid|gl|gal|kg|mt|par|mil|s\/|soles)\b/g, ' ').replace(/[^a-z]/g, '').length;
+    return nums >= 2 && letras <= 3;
   }
 
   // Parte la lista: desde el encabezado de la tabla hasta los totales
@@ -269,6 +279,7 @@
     const { lineas } = tramo(text);
     let filas = [];
     if (lineas.some(esCodigo)) {
+      // boleta con código de producto: cada código abre un producto
       let cur = null;
       const cerrar = () => { if (cur) { const f = bloque(cur, prices); if (f) filas.push(f); } cur = null; };
       lineas.forEach(l => {
@@ -278,7 +289,19 @@
       });
       cerrar();
     } else {
-      filas = lineas.map(l => linea(l, prices)).filter(Boolean);
+      // cualquier otro formato: una línea por producto, o la descripción arriba y los números abajo
+      for (let i = 0; i < lineas.length; i++) {
+        const l = lineas[i], f = linea(l, prices);
+        if (f && !f.dudoso) { filas.push(f); continue; }
+        const sig = [];
+        for (let j = i + 1; j < lineas.length && sig.length < 2 && soloNumeros(lineas[j]); j++) sig.push(lineas[j]);
+        const t = norm(l);
+        if (sig.length && /[a-z]{3}/.test(t) && !/^\W*(sub ?total|total|igv|son|op\.)/.test(t) && !FIN.test(t) && !PERSONA.test(t) && !soloNumeros(l)) {
+          const b = bloque([l].concat(sig), prices);
+          if (b) { filas.push(b); i += sig.length; continue; }
+        }
+        if (f) filas.push(f);
+      }
     }
     filas.forEach(f => ajustar(f, prices.find(p => p.id === f.matId)));
     // por cada material se marca una sola línea: la más clara
