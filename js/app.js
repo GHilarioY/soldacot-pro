@@ -1,4 +1,4 @@
-/* SoldaCot Pro · aplicación. Pantallas: inicio, cotizar (4 pasos), cotización (materiales, cortes, 3D, proforma, obra), trabajos, precios (con lectura de fotos de cotizaciones), ajustes. */
+/* SoldaCot Pro · aplicación. Pantallas: cotizaciones, cotización en una sola pantalla (dibujo en vivo y pestañas Medidas, Material, Cortes, Ganancia, Enviar), precios (con lectura de fotos de cotizaciones), ajustes. */
 (function () {
   'use strict';
   const D = window.SCData, DB = window.SCDB, CALC = window.SCCalc, OCRP = window.SCOcr;
@@ -105,212 +105,230 @@
   const top = (title, sub, backTo) => '<div class="top">' + (backTo ? '<a class="back" href="' + backTo + '" aria-label="Volver">' + svg(ICON.back) + '</a>' : '') +
     '<div class="grow"><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div></div>';
   function nav(cur) {
-    const items = [['#/', 'Inicio', ICON.home, 'home'], ['#/nueva', 'Cotizar', ICON.plus, 'quote'], ['#/trabajos', 'Trabajos', ICON.jobs, 'jobs'], ['#/precios', 'Precios', ICON.tag, 'prices'], ['#/ajustes', 'Ajustes', ICON.gear, 'set']];
+    const items = [['#/', 'Cotizaciones', ICON.jobs, 'home'], ['#/precios', 'Precios', ICON.tag, 'prices'], ['#/ajustes', 'Ajustes', ICON.gear, 'set']];
     return '<nav class="nav" aria-label="Secciones"><div class="in">' + items.map(i => '<a href="' + i[0] + '" class="' + (cur === i[3] ? 'on' : '') + '"' + (cur === i[3] ? ' aria-current="page"' : '') + '>' + svg(i[2]) + i[1] + '</a>').join('') + '</div></nav>';
   }
   const seg = (field, val, opts) => '<div class="seg">' + opts.map(o => '<button type="button" data-set="' + field + '" data-v="' + esc(o.v) + '" class="' + (String(val) === String(o.v) ? 'on' : '') + '" aria-pressed="' + (String(val) === String(o.v)) + '">' +
     (o.icon ? '<svg viewBox="0 0 44 24"><path d="' + o.icon + '" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>' : '') + esc(o.l) + (o.s ? '<small>' + esc(o.s) + '</small>' : '') + '</button>').join('') + '</div>';
-  const stepper = (f, val, t, h, step, min, max, dec, unit) => '<div class="stepper"><div class="grow"><div class="t">' + esc(t) + '</div><div class="h">' + esc(h) + '</div></div><div class="ctl">' +
-    '<button type="button" data-step="' + f + '" data-d="-' + step + '" data-min="' + min + '" data-max="' + max + '" aria-label="Menos">−</button>' +
-    '<input inputmode="decimal" data-f="' + f + '" data-num="1" data-min="' + min + '" data-max="' + max + '" value="' + (+val).toFixed(dec) + '" aria-label="' + esc(t) + '">' +
-    '<button type="button" data-step="' + f + '" data-d="' + step + '" data-min="' + min + '" data-max="' + max + '" aria-label="Más">+</button><span class="u">' + esc(unit) + '</span></div></div>';
+  const field = (f, label, val, o) => '<label class="field' + (o && o.cls ? ' ' + o.cls : '') + '"><span>' + esc(label) + '</span><input class="input" data-q="' + f + '"' +
+    (o && o.num ? ' data-num="1" data-min="' + o.min + '" data-max="' + o.max + '" data-dec="' + (o.dec || 0) + '" inputmode="decimal"' : '') + (o && o.type ? ' inputmode="' + o.type + '"' : '') +
+    ' value="' + esc(val == null ? '' : (o && o.num ? (+val).toFixed(o.dec || 0) : val)) + '"' + (o && o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + ' autocomplete="off"></label>';
 
   // ---------- estado de pantallas ----------
-  let W = null;          // borrador del asistente
-  let tab = 'mat';       // pestaña de la cotización
-  let viewer = null, v3opt = { luz: 'dia', auto: true, cotas: true };
+  let cur = null;        // cotización abierta (si no tiene código, aún no se guardó)
+  let tab = 'medidas';   // pestaña de la cotización
+  let verDet = false;    // ver cómo se calculó cada material
+  const abiertos = {};   // secciones desplegadas
+  let viewer = null, v3on = false, v3opt = { luz: 'dia', auto: true, cotas: true };
   let OCR = null;        // lectura de la foto de una cotización de proveedor
   let filtro = { cat: 'Todos', q: '', open: null, estado: 'todas', buscar: '' };
   function closeViewer() { if (viewer) { try { viewer.dispose(); } catch (e) { /* nada */ } viewer = null; } }
+  const det = (key, title, sub, inner) => '<details class="more" data-det="' + key + '"' + (abiertos[key] ? ' open' : '') + '><summary><span class="grow"><b>' + esc(title) + '</b>' + (sub ? '<span class="ds">' + esc(sub) + '</span>' : '') + '</span></summary><div class="mbody">' + inner + '</div></details>';
 
   // ---------- INICIO ----------
   function home() {
-    const qs = S.quotes.slice(0, 4), pend = pendPrices();
-    const abiertas = S.quotes.filter(q => ['enviada', 'aceptada'].includes(q.estado)).length;
+    const pend = pendPrices(), f = filtro, term = f.buscar.toLowerCase();
+    const list = S.quotes.filter(q => (f.estado === 'todas' || q.estado === f.estado) && (!term || [q.cliente, q.lugar, q.codigo].join(' ').toLowerCase().includes(term)));
+    const cobr = S.quotes.filter(q => q.cobrado != null && q.cobrado !== '');
+    const muchas = S.quotes.length > 4;
     return top(S.empresa.nombre || 'SoldaCot Pro', 'Cotizador de techos metálicos') +
-      '<a class="btn primary block" href="#/nueva" style="min-height:56px;font-size:16px;margin-bottom:12px">' + svg(ICON.plus) + 'Nueva cotización</a>' +
-      (pend ? '<a class="card" href="#/precios/falta" style="display:block;text-decoration:none;color:inherit;background:var(--amb-b);border-color:#EED9AE"><div class="between"><b>' + pend + ' precios por confirmar</b><span class="small" style="color:var(--amb-f)">Completar</span></div><div class="small" style="color:var(--amb-f);margin-top:4px">Calamina, TR5 y otros. Mientras falten, el total sale parcial.</div></a>' : '') +
-      (abiertas ? '<div class="info">' + abiertas + ' cotizaciones enviadas o aceptadas esperan respuesta o cobro.</div>' : '') +
-      '<div class="between" style="margin:16px 0 8px"><h2>Últimas cotizaciones</h2>' + (S.quotes.length ? '<a href="#/trabajos" class="small" style="color:var(--blue);font-weight:600">Ver todas</a>' : '') + '</div>' +
-      (qs.length ? '<div class="card tight list">' + qs.map(quoteRow).join('') + '</div>'
-        : '<div class="card empty">Aún no hay cotizaciones. Toca <b>Nueva cotización</b> y en 4 pasos tendrás materiales, vista 3D y proforma.</div>') +
+      '<a class="btn primary block" href="#/nueva" style="min-height:58px;font-size:17px;margin-bottom:12px">' + svg(ICON.plus) + 'Nueva cotización</a>' +
+      (pend ? '<a class="warn link" href="#/precios/falta">' + (pend === 1 ? 'Falta 1 precio' : 'Faltan ' + pend + ' precios') + ' por poner. Mientras falten, el total sale parcial. <b>Completar</b></a>' : '') +
+      (S.quotes.length ? '<h2 style="margin:16px 0 8px">Tus cotizaciones</h2>' : '') +
+      (muchas ? '<input class="input" data-filter="buscar" value="' + esc(f.buscar) + '" placeholder="Buscar por cliente, lugar o código" style="margin-bottom:10px" aria-label="Buscar">' +
+        '<div class="chips">' + [['todas', 'Todas']].concat(ESTADOS).map(e => '<button class="pill' + (f.estado === e[0] ? ' on' : '') + '" data-act="festado" data-v="' + e[0] + '">' + e[1] + '</button>').join('') + '</div>' : '') +
+      (S.quotes.length ? (list.length ? '<div class="card tight list">' + list.map(quoteRow).join('') + '</div>' : '<div class="card empty">No hay cotizaciones con ese filtro.</div>')
+        : '<div class="card empty">Aún no hay cotizaciones. Toca <b>Nueva cotización</b>, pon el largo y el ancho, y ya ves cuánto cobrar.</div>') +
+      (cobr.length ? '<p class="muted small" style="margin-bottom:12px">Cobrado en ' + cobr.length + (cobr.length === 1 ? ' trabajo: ' : ' trabajos: ') + money(cobr.reduce((t, q) => t + (+q.cobrado || 0), 0)) + '</p>' : '') +
+      det('ref', 'Trabajos de referencia', 'Precios cobrados antes, para comparar',
+        '<div class="list">' + D.REF_JOBS.map(j => '<div class="it"><div class="grow"><div class="nm">' + esc(j.n) + '</div><div class="ds">' + esc(j.d) + ' · ' + esc(j.u) + '</div></div><div class="rt"><span class="money">' + money(j.p) + '</span></div></div>').join('') + '</div>') +
       nav('home');
   }
   function quoteRow(q) {
     const c = calc(q);
-    return '<a class="it tap" href="#/cot/' + q.id + '" style="text-decoration:none;color:inherit"><div class="grow"><div class="nm">' + esc(q.cliente || 'Sin nombre') + '</div><div class="ds">' + esc(q.codigo) + ' · ' + fdate(q.creado) + ' · ' + esc(TIPO[q.tipo]) + ' ' + (+q.largo).toFixed(1) + '×' + (+q.ancho).toFixed(1) + ' m</div></div>' +
+    return '<a class="it tap" href="#/cot/' + q.id + '" style="text-decoration:none;color:inherit"><div class="grow"><div class="nm">' + esc(q.cliente || 'Sin nombre') + '</div><div class="ds">' + esc(TIPO[q.tipo]) + ' ' + (+q.largo).toFixed(1) + ' × ' + (+q.ancho).toFixed(1) + ' m · ' + fdate(q.creado) + '</div></div>' +
       '<div class="rt"><span class="money">' + money(c.total) + '</span><span class="chip">' + estadoTxt(q.estado) + '</span></div></a>';
   }
 
-  // ---------- ASISTENTE ----------
-  const stepNames = ['Cliente, fotos y lugar', 'Medidas y forma', 'Estructura y acabados', 'Revisar y calcular'];
-  async function wizard() {
-    const q = W.q, s = W.step, c = calc(q);
+  // ---------- COTIZACIÓN: una sola pantalla ----------
+  function nuevaCot() {
+    closeViewer();
+    const q = D.NEW_QUOTE(); q.id = uid(); q.fotos = { croquis: null, antes: null, despues: null }; q.codigo = null;
+    cur = q; tab = 'medidas'; v3on = false;
+  }
+  let persisting = null, saveT = null;
+  // La cotización nueva se guarda (y recibe su código) con el primer cambio
+  function ensureSaved() {
+    const q = cur; if (!q || q.codigo) return Promise.resolve();
+    if (!persisting) persisting = (async () => {
+      q.codigo = await nextCode(); q.creado = new Date().toISOString(); q.editado = q.creado;
+      await DB.saveQuote(q); S.quotes.unshift(q);
+      if (cur === q && location.hash === '#/nueva') history.replaceState(null, '', '#/cot/' + q.id);
+      const s = document.getElementById('hsub'); if (s && cur === q) s.textContent = sub(q);
+    })().finally(() => { persisting = null; });
+    return persisting;
+  }
+  function touch() {
+    const q = cur; if (!q) return;
+    q.editado = new Date().toISOString();
+    if (!q.codigo) { ensureSaved(); return; }
+    clearTimeout(saveT); saveT = setTimeout(() => DB.saveQuote(q), 300);
+  }
+  const sub = q => (q.codigo || 'Se guarda sola al escribir') + (q.lugar ? ' · ' + q.lugar : '') + (q.codigo ? ' · ' + estadoTxt(q.estado) : '');
+
+  // Dibujo en vivo: frente y planta, con sus medidas
+  function dibujo(q, c) {
+    const A = Math.max(0.5, +q.ancho || 0), L = Math.max(0.5, +q.largo || 0), v = +q.vuelo || 0, p = (+q.pend || 0) / 100;
+    const H = +S.R.altPoste || 2.6, una = q.tipo === 'una', postes = q.soporte === 'postes';
+    const Wt = A + 2 * v, rise = una ? Wt * p : (A / 2 + v) * p;
+    // Frente: caja 150 × 112 en x 10..160
+    const k = Math.min(118 / Wt, 92 / (H + rise)), x0 = 46 + (118 - Wt * k) / 2, g = 122;
+    const yE = g - H * k;   // alero en la parte baja
+    const X = m => x0 + m * k, roofY = m => una ? yE - (m * p) * k : yE - (Math.min(m, Wt - m) * p) * k;
+    const pts = una ? [[0, roofY(0)], [Wt, roofY(Wt)]] : [[0, roofY(0)], [Wt / 2, roofY(Wt / 2)], [Wt, roofY(Wt)]];
+    let s = '<svg viewBox="0 0 340 150" role="img" aria-label="Dibujo del techo con sus medidas"><g class="dw">';
+    s += '<text x="100" y="12" class="tt">Frente</text><text x="244" y="12" class="tt">Planta</text>';
+    s += '<line x1="30" y1="' + g + '" x2="168" y2="' + g + '" class="gr"/>';
+    s += '<polyline class="roof" points="' + pts.map(t => X(t[0]).toFixed(1) + ',' + t[1].toFixed(1)).join(' ') + '"/>';
+    [v, v + A].forEach(m => { s += '<line class="' + (postes ? 'post' : 'col') + '" x1="' + X(m).toFixed(1) + '" y1="' + roofY(m).toFixed(1) + '" x2="' + X(m).toFixed(1) + '" y2="' + g + '"/>'; });
+    // cotas del frente
+    s += '<g class="ct"><line x1="' + X(v) + '" y1="' + (g + 9) + '" x2="' + X(v + A) + '" y2="' + (g + 9) + '"/><line x1="' + X(v) + '" y1="' + (g + 5) + '" x2="' + X(v) + '" y2="' + (g + 13) + '"/><line x1="' + X(v + A) + '" y1="' + (g + 5) + '" x2="' + X(v + A) + '" y2="' + (g + 13) + '"/>' +
+      '<text x="' + X(v + A / 2) + '" y="' + (g + 22) + '">' + (+q.ancho).toFixed(2) + ' m</text>';
+    const xa = X(v) - 8;
+    s += '<line x1="' + xa + '" y1="' + roofY(v).toFixed(1) + '" x2="' + xa + '" y2="' + g + '"/><text class="v" x="' + (xa - 3) + '" y="' + ((roofY(v) + g) / 2 + 3).toFixed(1) + '">' + (postes ? H.toFixed(2) + ' m' : 'col.') + '</text>';
+    s += '<text class="pd" x="' + X(una ? Wt * 0.62 : Wt * 0.27).toFixed(1) + '" y="' + (roofY(una ? Wt * 0.62 : Wt * 0.27) - 6).toFixed(1) + '">' + Math.round(p * 100) + '%</text></g>';
+    // Planta: caja en x 185..335, y 22..118
+    const kp = Math.min(112 / (L + 2 * v), 88 / Wt), pw = (L + 2 * v) * kp, ph = Wt * kp, px = 188 + (112 - pw) / 2, py = 24 + (88 - ph) / 2;
+    s += '<rect class="pl" x="' + px.toFixed(1) + '" y="' + py.toFixed(1) + '" width="' + pw.toFixed(1) + '" height="' + ph.toFixed(1) + '"/>';
+    const nc = Math.max(2, Math.round(c.nCorreas / c.aguas));
+    for (let i = 1; i < nc - 1; i++) { const yy = una ? py + ph * i / (nc - 1) : py + (ph / 2) * i / (nc - 1); s += '<line class="cor" x1="' + px.toFixed(1) + '" y1="' + yy.toFixed(1) + '" x2="' + (px + pw).toFixed(1) + '" y2="' + yy.toFixed(1) + '"/>'; if (!una) s += '<line class="cor" x1="' + px.toFixed(1) + '" y1="' + (2 * py + ph - yy).toFixed(1) + '" x2="' + (px + pw).toFixed(1) + '" y2="' + (2 * py + ph - yy).toFixed(1) + '"/>'; }
+    if (!una) s += '<line class="rid" x1="' + px.toFixed(1) + '" y1="' + (py + ph / 2).toFixed(1) + '" x2="' + (px + pw).toFixed(1) + '" y2="' + (py + ph / 2).toFixed(1) + '"/>';
+    for (let i = 0; i < c.nVigas; i++) { const xx = px + v * kp + (L * kp) * (c.nVigas > 1 ? i / (c.nVigas - 1) : 0.5); s += '<line class="vig" x1="' + xx.toFixed(1) + '" y1="' + py.toFixed(1) + '" x2="' + xx.toFixed(1) + '" y2="' + (py + ph).toFixed(1) + '"/>'; }
+    s += '<g class="ct"><line x1="' + (px + v * kp).toFixed(1) + '" y1="' + (py + ph + 9) + '" x2="' + (px + pw - v * kp).toFixed(1) + '" y2="' + (py + ph + 9) + '"/><text x="' + (px + pw / 2).toFixed(1) + '" y="' + (py + ph + 21).toFixed(1) + '">' + (+q.largo).toFixed(2) + ' m</text>' +
+      '<line x1="' + (px + pw + 7).toFixed(1) + '" y1="' + (py + v * kp).toFixed(1) + '" x2="' + (px + pw + 7).toFixed(1) + '" y2="' + (py + ph - v * kp).toFixed(1) + '"/><text class="v" x="' + (px + pw + 10).toFixed(1) + '" y="' + (py + ph / 2 + 3).toFixed(1) + '" style="text-anchor:start">' + (+q.ancho).toFixed(2) + '</text></g>';
+    s += '</g></svg>';
+    s += '<div class="dlg"><span>' + TIPO[q.tipo] + '</span><span>' + c.areaPlanta.toFixed(1) + ' m²</span><span>' + c.nVigas + (c.aguas === 2 ? ' tijerales' : ' vigas') + '</span><span>' + c.nCorreas + ' correas</span>' + (c.nPostes ? '<span>' + c.nPostes + ' postes</span>' : '') + '</div>';
+    return s;
+  }
+  function barra(c, q) {
+    const parcial = c.pendientes.length > 0;
+    return '<div><span class="lb">Cobras' + (parcial ? ' (parcial)' : '') + '</span><b class="money">' + money(c.total) + '</b></div>' +
+      '<div><span class="lb">Te queda</span><b class="money ok">' + money(c.queda) + '</b></div>' +
+      (tab === 'enviar' ? '<button class="btn primary" data-act="pdf">PDF</button>' : '<button class="btn primary" data-act="tab" data-v="enviar">Proforma</button>');
+  }
+  async function editor() {
+    const q = cur, c = calc(q);
+    const tabs = [['medidas', 'Medidas'], ['material', 'Material'], ['cortes', 'Cortes'], ['ganancia', 'Ganancia'], ['enviar', 'Enviar']];
+    const cols = [['galv', '#b9c1c8', 'Galvanizado'], ['rojo', '#9b3a2e', 'Rojo'], ['azul', '#2e5784', 'Azul'], ['verde', '#3d6a4c', 'Verde']];
+    const fig = '<div class="fig"><div class="tog" role="group" aria-label="Vista"><button data-act="fig" data-v="0" class="' + (v3on ? '' : 'on') + '" aria-pressed="' + !v3on + '">Dibujo</button><button data-act="fig" data-v="1" class="' + (v3on ? 'on' : '') + '" aria-pressed="' + v3on + '">3D</button></div>' +
+      (v3on ? '<div class="v3"><canvas id="v3c" aria-label="Vista 3D del techo"></canvas><span class="hint">Arrastra para girar</span></div><div id="nogl"></div>' +
+        '<div class="between" style="padding:8px 10px 10px"><div class="row">' + cols.map(x => '<button class="swatch' + (q.color === x[0] ? ' on' : '') + '" style="background:' + x[1] + '" data-act="color" data-v="' + x[0] + '" aria-label="' + x[2] + '" aria-pressed="' + (q.color === x[0]) + '"></button>').join('') + '</div>' +
+        '<button class="pill' + (v3opt.cotas ? ' on' : '') + '" data-act="cotas">Medidas</button></div>'
+        : '<div id="dib">' + dibujo(q, c) + '</div>') + '</div>';
     let body = '';
-    if (s === 1) {
-      const [u1, u2] = await Promise.all([photoURL(q.fotos && q.fotos.croquis), photoURL(q.fotos && q.fotos.antes)]);
-      body = '<div class="card"><label class="field"><span>Cliente</span><input class="input" data-f="cliente" value="' + esc(q.cliente) + '" placeholder="Nombre del cliente" autocomplete="off"></label>' +
-        '<label class="field"><span>Celular del cliente</span><input class="input" data-f="telefono" value="' + esc(q.telefono) + '" inputmode="tel" placeholder="9 dígitos, para WhatsApp" autocomplete="off"></label>' +
-        '<label class="field" style="margin-bottom:0"><span>Lugar de la obra</span><input class="input" data-f="lugar" value="' + esc(q.lugar) + '" placeholder="Distrito o dirección" autocomplete="off"></label></div>' +
-        '<div class="lbl">Fotos</div><div class="photos" style="margin-bottom:12px">' + photoBox('croquis', 'Croquis', 'Foto del dibujo con medidas', q.fotos.croquis, u1) + photoBox('antes', 'Foto del lugar', 'Queda como foto de antes', q.fotos.antes, u2) + '</div>' +
-        '<div class="lbl">¿Dónde se apoya el techo?</div>' + seg('soporte', q.soporte, [{ v: 'columnas', l: 'Hay columnas', s: 'se apoya en ellas' }, { v: 'postes', l: 'Sin columnas', s: 'van postes nuevos' }]) +
-        '<div class="lbl">Traslado, ida y vuelta</div>' + seg('trasZona', q.trasZona || 'lm', [{ v: 'lm', l: 'La Merced', s: money(S.R.trasLM) }, { v: 'sr', l: 'San Ramón', s: money(S.R.trasSR) }, { v: 'otro', l: 'Otro lugar', s: 'tú pones el monto' }, { v: 'no', l: 'Sin cobro' }]) +
-        (q.trasZona === 'otro' ? '<div class="card"><label class="field" style="margin-bottom:0"><span>Monto del traslado (S/)</span><input class="input" data-f="trasMonto" data-num="1" data-min="0" data-max="5000" inputmode="decimal" value="' + (q.trasMonto == null ? '' : q.trasMonto) + '" placeholder="Ej.: 60"></label></div>' : '');
-    } else if (s === 2) {
-      body = '<div class="lbl">Forma del techo</div>' + seg('tipo', q.tipo, [{ v: 'una', l: 'Una agua', icon: 'M4 20 L4 8 L40 14 L40 20' }, { v: 'dos', l: 'Dos aguas', icon: 'M4 20 L4 14 L22 4 L40 14 L40 20' }, { v: 'tir', l: 'Tirolés', icon: 'M6 20 L6 14 L22 2 L38 14 L38 20' }]) +
-        '<div class="card">' + stepper('largo', q.largo, 'Largo', 'Medida del croquis', 0.1, 1, 40, 2, 'm') + stepper('ancho', q.ancho, 'Ancho', 'Medida del croquis', 0.1, 1, 30, 2, 'm') +
-        stepper('pend', q.pend, 'Pendiente', 'Caída del techo', 5, 5, 100, 0, '%') + stepper('vuelo', q.vuelo, 'Vuelo', 'Lo que sobresale a cada lado', 0.05, 0, 1.5, 2, 'm') + '</div>' +
-        '<div class="info" id="live">' + live(c) + '</div>';
-    } else if (s === 3) {
-      body = '<div class="lbl">Cobertura</div>' + seg('cubierta', q.cubierta, [{ v: 'ondulada', l: 'Calamina', s: 'ondulada' }, { v: 'tr5', l: 'Calaminón', s: 'TR5' }]) +
-        '<div class="lbl">Canaletas</div>' + seg('canaleta', q.canaleta, [{ v: 'si', l: 'Sí lleva' }, { v: 'no', l: 'No lleva' }]) +
+    if (tab === 'medidas') body = await tabMedidas(q, c);
+    else if (tab === 'material') body = tabMaterial(q, c);
+    else if (tab === 'cortes') body = cortesView(q, c);
+    else if (tab === 'ganancia') body = tabGanancia(q, c);
+    else body = await tabEnviar(q, c);
+    return '<div class="top"><a class="back" href="#/" aria-label="Volver">' + svg(ICON.back) + '</a><div class="grow"><h1 id="htit">' + esc(q.cliente || (q.codigo ? 'Sin nombre' : 'Nueva cotización')) + '</h1><div class="sub" id="hsub">' + esc(sub(q)) + '</div></div></div>' +
+      fig + '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" data-act="tab" data-v="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>' +
+      body + '<div class="barsp"></div><div class="barra"><div class="in" id="barra">' + barra(c, q) + '</div></div>';
+  }
+  async function tabMedidas(q, c) {
+    const u = await Promise.all([photoURL(q.fotos && q.fotos.croquis), photoURL(q.fotos && q.fotos.antes)]);
+    const zona = { lm: 'La Merced', sr: 'San Ramón', otro: 'otro lugar', no: 'sin cobro' }[q.trasZona || 'lm'];
+    const resumen = 'Pendiente ' + q.pend + '% · vuelo ' + (+q.vuelo).toFixed(2) + ' m · ' + ['', '1.er piso', '2.º piso', '3.º piso o más'][q.piso] + ' · dificultad ' + q.dif + ' · pintura ' + q.pintura + ' · traslado ' + zona;
+    return '<div class="lbl">Forma del techo</div>' + seg('tipo', q.tipo, [{ v: 'una', l: 'Una agua', icon: 'M4 20 L4 8 L40 14 L40 20' }, { v: 'dos', l: 'Dos aguas', icon: 'M4 20 L4 14 L22 4 L40 14 L40 20' }, { v: 'tir', l: 'Tirolés', icon: 'M6 20 L6 14 L22 2 L38 14 L38 20' }]) +
+      '<div class="grid2">' + field('largo', 'Largo (m)', q.largo, { num: 1, min: 1, max: 40, dec: 2 }) + field('ancho', 'Ancho (m)', q.ancho, { num: 1, min: 1, max: 30, dec: 2 }) + '</div>' +
+      '<p class="muted small" style="margin:-4px 0 14px">Medidas del área a techar, sin contar el vuelo.</p>' +
+      '<div class="lbl">Cobertura</div>' + seg('cubierta', q.cubierta, [{ v: 'ondulada', l: 'Calamina', s: 'ondulada' }, { v: 'tr5', l: 'Calaminón', s: 'TR5' }]) +
+      '<div class="lbl">¿Dónde se apoya?</div>' + seg('soporte', q.soporte, [{ v: 'columnas', l: 'En columnas', s: 'que ya existen' }, { v: 'postes', l: 'Postes nuevos', s: 'los ponemos' }]) +
+      (q.soporte === 'postes' ? field('postes', 'Cuántos postes', q.postes, { num: 1, min: 2, max: 40, dec: 0 }) : '') +
+      '<div class="lbl">Canaleta</div>' + seg('canaleta', q.canaleta, [{ v: 'no', l: 'No lleva' }, { v: 'si', l: 'Sí lleva' }]) +
+      (q.canaleta === 'si' ? field('canalM', 'Metros de canaleta', q.canalM, { num: 1, min: 0, max: 200, dec: 1 }) : '') +
+      det('mas', 'Más detalles', resumen,
+        '<div class="grid2">' + field('pend', 'Pendiente (%)', q.pend, { num: 1, min: 5, max: 100, dec: 0 }) + field('vuelo', 'Vuelo (m)', q.vuelo, { num: 1, min: 0, max: 1.5, dec: 2 }) + '</div>' +
         '<div class="lbl">Piso donde se trabaja</div>' + seg('piso', q.piso, [{ v: 1, l: '1.er piso' }, { v: 2, l: '2.º piso' }, { v: 3, l: '3.º o más' }]) +
         '<div class="lbl">Dificultad</div>' + seg('dif', q.dif, [{ v: 'baja', l: 'Baja' }, { v: 'media', l: 'Media' }, { v: 'alta', l: 'Alta' }]) +
-        '<div class="lbl">Pintura</div>' + seg('pintura', q.pintura, [{ v: 'normal', l: 'Normal', s: 'solo anticorrosivo' }, { v: 'acabado', l: 'Acabado', s: 'anticorrosivo + esmalte' }]) +
-        ((q.canaleta === 'si' || q.soporte === 'postes') ? '<div class="card">' + (q.canaleta === 'si' ? stepper('canalM', q.canalM, 'Metros de canaleta', 'Según el croquis', 0.5, 0, 200, 1, 'm') : '') +
-          (q.soporte === 'postes' ? stepper('postes', q.postes, 'Postes nuevos', 'Cantidad total', 1, 2, 40, 0, 'und') : '') + '</div>' : '');
-    } else {
-      const rv = [
-        ['Cliente y lugar', [q.cliente || 'Sin nombre', q.telefono, q.lugar, 'traslado ' + ({ lm: 'La Merced', sr: 'San Ramón', otro: 'otro lugar', no: 'sin cobro' }[q.trasZona || 'lm']), q.fotos.croquis ? 'croquis ✓' : 'sin croquis', q.fotos.antes ? 'foto ✓' : 'sin foto'].filter(Boolean).join(' · '), 1],
-        ['Medidas y forma', TIPO[q.tipo] + ' · ' + (+q.largo).toFixed(2) + ' × ' + (+q.ancho).toFixed(2) + ' m · pendiente ' + q.pend + '% · vuelo ' + (+q.vuelo).toFixed(2) + ' m', 2],
-        ['Estructura y acabados', (q.soporte === 'postes' ? q.postes + ' postes nuevos' : 'Sobre columnas existentes') + ' · ' + (q.cubierta === 'ondulada' ? 'calamina ondulada' : 'calaminón TR5') + ' · ' + (q.canaleta === 'si' ? q.canalM + ' m de canaleta' : 'sin canaleta') + ' · piso ' + q.piso + ' · dificultad ' + q.dif + ' · pintura ' + q.pintura, 3]];
-      body = '<p class="muted" style="margin-bottom:12px">Revisa los datos. Toca una sección para cambiarla.</p><div class="card tight list">' +
-        rv.map(r => '<div class="it tap" data-act="goStep" data-n="' + r[2] + '"><div class="grow"><div class="nm">' + r[0] + '</div><div class="ds">' + esc(r[1]) + '</div></div><span class="small" style="color:var(--blue);font-weight:600">Cambiar</span></div>').join('') + '</div>' +
-        '<div class="info" id="live">' + live(c) + '</div>';
-    }
-    return '<div class="top"><button class="back" data-act="wizBack" aria-label="Atrás">' + svg(ICON.back) + '</button><div class="grow"><div class="sub">Paso ' + s + ' de 4' + (W.id ? ' · editando ' + esc(W.q.codigo) : '') + '</div><h1>' + stepNames[s - 1] + '</h1></div></div>' +
-      '<div class="bars">' + [1, 2, 3, 4].map(i => '<i class="' + (i <= s ? 'on' : '') + '"></i>').join('') + '</div>' + body +
-      '<div class="footsp"></div><div class="foot"><div class="livebar" id="livebar">' + liveBar(c) + '</div><div class="in">' + (s > 1 ? '<button class="btn" data-act="wizPrev">Atrás</button>' : '<button class="btn" data-act="wizCancel">Cancelar</button>') +
-      '<button class="btn primary" data-act="' + (s < 4 ? 'wizNext' : 'wizSave') + '">' + (s < 4 ? 'Siguiente' : (W.id ? 'Guardar cambios' : 'Calcular y guardar')) + '</button></div></div>';
+        '<div class="lbl">Pintura</div>' + seg('pintura', q.pintura, [{ v: 'normal', l: 'Normal', s: 'anticorrosivo' }, { v: 'acabado', l: 'Acabado', s: '+ esmalte' }]) +
+        '<div class="lbl">Traslado, ida y vuelta</div>' + seg('trasZona', q.trasZona || 'lm', [{ v: 'lm', l: 'La Merced', s: money(S.R.trasLM) }, { v: 'sr', l: 'San Ramón', s: money(S.R.trasSR) }, { v: 'otro', l: 'Otro', s: 'tú pones' }, { v: 'no', l: 'Sin cobro' }]) +
+        (q.trasZona === 'otro' ? field('trasMonto', 'Monto del traslado (S/)', q.trasMonto == null ? 0 : q.trasMonto, { num: 1, min: 0, max: 5000, dec: 0 }) : '')) +
+      det('fotos', 'Fotos', (q.fotos.croquis ? 'croquis ✓' : 'sin croquis') + ' · ' + (q.fotos.antes ? 'foto del lugar ✓' : 'sin foto del lugar'),
+        '<div class="photos">' + photoBox('croquis', 'Croquis', 'Foto del dibujo con medidas', q.fotos.croquis, u[0]) + photoBox('antes', 'Foto del lugar', 'Queda como foto de antes', q.fotos.antes, u[1]) + '</div>');
   }
-  // Barra fija del asistente: cuánto cobra y cuánto le queda mientras llena los datos
-  function liveBar(c) {
-    return '<div><span class="lb">Cobras</span><b class="money">' + money(c.total) + '</b></div>' +
-      '<div><span class="lb">Te queda</span><b class="money ok">' + money(c.queda) + '</b></div>' +
-      '<div class="lbn">' + (c.pendientes.length ? 'Faltan ' + c.pendientes.length + (c.pendientes.length === 1 ? ' precio' : ' precios') : 'Tu mano de obra' + (c.plantado ? ' y plantado' : '') + (c.margenS > 0.005 ? ' y margen' : '')) + '</div>';
-  }
-  function live(c) {
-    return 'Planta ' + c.areaPlanta.toFixed(1) + ' m² · cobertura ' + c.areaCub.toFixed(1) + ' m² · ' + c.planchas + ' planchas · ' + Math.round(c.kg) + ' kg de fierro';
-  }
-  function startWizard(existing) {
-    closeViewer();
-    if (existing) W = { id: existing.id, step: 4, q: JSON.parse(JSON.stringify(existing)), newPhotos: [] };
-    else { const q = D.NEW_QUOTE(); q.id = uid(); q.fotos = { croquis: null, antes: null, despues: null }; W = { id: null, step: 1, q, newPhotos: [] }; }
-  }
-  async function saveWizard() {
-    const q = W.q;
-    if (!W.id) { q.codigo = await nextCode(); q.creado = new Date().toISOString(); }
-    q.editado = new Date().toISOString();
-    await DB.saveQuote(q);
-    S.quotes = await DB.quotes();
-    const id = q.id; W = null; tab = 'mat';
-    location.hash = '#/cot/' + id;
-    toast('Cotización ' + q.codigo + ' guardada');
-  }
-  async function cancelWizard() {
-    if (W && W.newPhotos.length) await Promise.all(W.newPhotos.map(id => DB.delPhoto(id)));
-    const back = W && W.id ? '#/cot/' + W.id : '#/'; W = null; location.hash = back;
-  }
-
-  // ---------- COTIZACIÓN ----------
   function ruleOrig(ids) { return ids.some(id => (S.rules.find(r => r.id === id) || {}).origen === 'ejemplo') ? 'ejemplo' : (ids.every(id => ['angel', 'propio'].includes((S.rules.find(r => r.id === id) || {}).origen)) ? 'propio' : 'expediente'); }
-  async function quoteView(id) {
-    const q = S.quotes.find(x => x.id === id);
-    if (!q) return top('No encontrada', '', '#/') + '<div class="card empty">Esta cotización ya no existe.</div>' + nav('home');
-    const c = calc(q);
-    const tabs = [['mat', 'Material'], ['cortes', 'Cortes'], ['3d', '3D'], ['pro', 'Proforma'], ['obra', 'Obra']];
-    let body = '';
-    if (tab === 'mat') {
-      const grupos = [...new Set(c.lines.map(l => l.grupo))];
-      const relRules = { mano: ['manoM2'].concat(q.piso > 1 ? ['fPiso' + q.piso] : []).concat(q.dif !== 'baja' ? [q.dif === 'media' ? 'fDifMedia' : 'fDifAlta'] : []), ayudante: ['jornal', 'm2Dia'], traslado: [q.trasZona === 'sr' ? 'trasSR' : 'trasLM'] };
-      if (q.soporte === 'postes') relRules.mano.push('plantarPoste');
-      body = summary(q, c) +
-        '<div class="card tight list">' + grupos.map(g => '<div class="gh">' + esc(g) + '</div>' + c.lines.filter(l => l.grupo === g).map(l => {
-          const o = l.tipo === 'material' ? l.origen : (l.costo == null ? 'falta' : ruleOrig(relRules[l.tipo] || []));
-          const tapTo = l.tipo === 'material' ? '#/precios/' + l.id : '#/ajustes';
-          return '<a class="it tap" href="' + tapTo + '" style="text-decoration:none;color:inherit"><div class="grow"><div class="nm">' + esc(l.nombre) + '</div><div class="ds">' + esc(l.cantTxt) + ' · ' + esc(l.detalle) + '</div><div style="margin-top:6px">' + chip(o) + '</div></div>' +
-            '<div class="rt">' + (l.costo == null ? '<span class="miss">Falta precio</span>' : '<span class="money">' + money(l.costo) + '</span>') + (l.tipo === 'material' && l.precio != null ? '<span class="small muted">' + money(l.precio) + ' / ' + esc(l.unidad) + '</span>' : '') + '</div></a>';
-        }).join('')).join('') + '</div>' +
-        '<p class="muted small">Toca un material para ver o cambiar su precio, o una regla para ajustarla. Peso total de fierro: ' + Math.round(c.kg) + ' kg.</p>';
-    } else if (tab === 'cortes') {
-      body = cortesView(q, c);
-    } else if (tab === '3d') {
-      const cols = [['galv', '#b9c1c8', 'Galvanizado'], ['rojo', '#9b3a2e', 'Rojo'], ['azul', '#2e5784', 'Azul'], ['verde', '#3d6a4c', 'Verde']];
-      body = '<div class="v3"><canvas id="v3c" aria-label="Vista 3D del techo"></canvas><span class="hint">Arrastra para girar · pellizca para acercar</span></div>' +
-        '<div id="nogl"></div>' +
-        '<div class="between" style="margin:10px 0"><span class="lbl" style="margin:0">Color de la calamina</span><div class="row">' + cols.map(x => '<button class="swatch' + (q.color === x[0] ? ' on' : '') + '" style="background:' + x[1] + '" data-act="color" data-v="' + x[0] + '" aria-label="' + x[2] + '" aria-pressed="' + (q.color === x[0]) + '"></button>').join('') + '</div></div>' +
-        '<div class="chips"><button class="pill" data-act="view" data-v="34">3/4</button><button class="pill" data-act="view" data-v="front">Frente</button><button class="pill" data-act="view" data-v="side">Lateral</button>' +
-        '<button class="pill' + (v3opt.cotas ? ' on' : '') + '" data-act="cotas">Medidas</button><button class="pill' + (v3opt.luz === 'tarde' ? ' on' : '') + '" data-act="luz">Luz de tarde</button><button class="pill' + (v3opt.auto ? ' on' : '') + '" data-act="auto">Girar solo</button></div>' +
-        '<p class="muted small">La vista usa las mismas medidas del cálculo. En la proforma va una imagen fija de 3/4' + (v3opt.cotas ? ' con las medidas.' : ' sin medidas.') + '</p>';
-    } else if (tab === 'pro') {
-      const parts = CALC.partidas(c);
-      body = (c.pendientes.length ? '<div class="warn">Faltan ' + c.pendientes.length + ' precios (' + esc(c.pendientes.map(l => l.nombre).join(', ')) + '). El PDF saldrá marcado como referencial.</div>' : '') +
-        '<div class="card"><div class="between"><span class="muted">Proforma</span><span class="chip">' + esc(q.codigo) + '</span></div>' +
-        parts.map(p => '<div class="between" style="padding:9px 0;border-bottom:1px solid var(--line)"><span>' + esc(p.n) + (p.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(p.monto) + '</span></div>').join('') +
-        (q.factura ? '<div class="between" style="padding-top:9px"><span class="muted">Subtotal</span><span class="money">' + money(c.subtotal) + '</span></div><div class="between" style="padding-top:4px"><span class="muted">IGV ' + S.R.igv + '%</span><span class="money">' + money(c.igv) + '</span></div>' : '') +
-        '<div class="between" style="padding-top:10px"><b>' + (q.factura ? 'Total' : 'Total sin IGV') + '</b><span class="big">' + money(c.total) + '</span></div>' +
-        '<div class="between" style="padding-top:8px"><span>Adelanto al empezar (' + fmtP(c.adelantoP) + '%)</span><span class="money">' + money(c.adelanto) + '</span></div>' +
-        '<div class="between" style="padding-top:4px"><span>Saldo al entregar</span><span class="money">' + money(c.saldo) + '</span></div>' +
-        (S.R.margen ? '<div class="small muted" style="margin-top:6px">Incluye tu margen de ' + S.R.margen + '%.</div>' : '<div class="small muted" style="margin-top:6px">Sin margen de ganancia: tu ganancia es tu mano de obra. Puedes fijar un margen en Ajustes.</div>') + '</div>' +
-        ganancia(q, c) +
-        '<div class="card"><label class="row" style="justify-content:space-between;cursor:pointer"><span><b>Con factura</b><br><span class="small muted">Suma IGV de ' + S.R.igv + '%</span></span><input type="checkbox" data-qf="factura" ' + (q.factura ? 'checked' : '') + ' style="width:24px;height:24px"></label></div>' +
-        '<label class="field"><span>Notas para el cliente</span><textarea class="input" data-qf="notas" placeholder="Forma de pago, plazo de entrega, garantía…">' + esc(q.notas) + '</textarea></label>' +
-        '<div class="btns" style="margin-bottom:10px"><button class="btn primary" data-act="pdf">Descargar PDF</button>' + (canShareFiles() ? '<button class="btn" data-act="sharePdf">Compartir PDF</button>' : '') + '</div>' +
-        '<button class="btn block" data-act="wa">Enviar resumen por WhatsApp</button>' +
-        '<p class="muted small" style="margin-top:8px">WhatsApp se abre con el mensaje listo; tú lo revisas y lo envías. ' + (canShareFiles() ? 'Con “Compartir PDF” puedes mandar el archivo directo por WhatsApp.' : '') + '</p>';
-    } else {
-      const [u1, u2, u3] = await Promise.all([photoURL(q.fotos && q.fotos.antes), photoURL(q.fotos && q.fotos.despues), photoURL(q.fotos && q.fotos.croquis)]);
-      body = '<div class="card"><label class="field"><span>Estado</span><select class="input" data-qf="estado">' + ESTADOS.map(e => '<option value="' + e[0] + '"' + (q.estado === e[0] ? ' selected' : '') + '>' + e[1] + '</option>').join('') + '</select></label>' +
-        '<label class="field" style="margin-bottom:0"><span>Monto cobrado (S/)</span><input class="input" data-qf="cobrado" inputmode="decimal" value="' + (q.cobrado == null ? '' : q.cobrado) + '" placeholder="Lo que realmente se cobró"><small>Sirve para comparar con trabajos futuros.</small></label></div>' +
-        '<div class="lbl">Fotos de la obra: antes y después</div><div class="photos" style="margin-bottom:12px">' + photoBox('antes', 'Antes', 'Foto del lugar', q.fotos.antes, u1) + photoBox('despues', 'Después', 'Foto del techo terminado', q.fotos.despues, u2) + '</div>' +
-        (u3 ? '<div class="lbl">Croquis</div><div class="photos" style="margin-bottom:12px">' + photoBox('croquis', 'Croquis', '', q.fotos.croquis, u3) + '</div>' : '') +
-        '<p class="muted small">Las fotos se guardan en este celular. Quedan listas para el módulo de marketing de la segunda etapa.</p>';
-    }
-    return top(q.cliente || 'Sin nombre', q.codigo + ' · ' + (q.lugar || 'sin lugar') + ' · ' + estadoTxt(q.estado), '#/') +
-      '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" data-act="tab" data-v="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>' + body +
-      '<div class="btns" style="margin-top:16px"><a class="btn sm" href="#/editar/' + q.id + '">Editar datos</a><button class="btn sm" data-act="dup">Duplicar</button><button class="btn sm danger" data-act="del">Eliminar</button></div>' + nav('quote');
-  }
-  function summary(q, c) {
-    const ref = 86;
-    return '<div class="card"><div class="between"><span class="muted">' + (c.pendientes.length ? 'Total con los precios que ya tienes' : 'Total') + (q.factura ? '' : ' (sin IGV)') + '</span></div>' +
-      '<div class="big" style="margin:2px 0 6px">' + money(c.total) + '</div>' +
-      '<div class="between queda"><span>Te queda <span class="small muted">(mano de obra' + (c.plantado ? ', plantado' : '') + (c.margenS > 0.005 ? ', margen' : '') + ')</span></span><b class="money ok">' + money(c.queda) + '</b></div>' +
-      '<div class="small muted">' + TIPO[q.tipo] + ' · ' + c.areaPlanta.toFixed(1) + ' m² de planta · ' + c.areaCub.toFixed(1) + ' m² de cobertura · ' + money(c.porM2) + ' por m²</div>' +
-      (c.pendientes.length ? '<div class="warn" style="margin:10px 0 0">Faltan ' + c.pendientes.length + ' precios. Al registrarlos en Precios, el total se completa solo.</div>' : '') +
-      '<div class="small muted" style="margin-top:8px">Para comparar: el alero con canaleta de 18 m² se cobró S/ 1,550, unos S/ ' + ref + ' por m².</div></div>';
+  function tabMaterial(q, c) {
+    const grupos = [...new Set(c.lines.map(l => l.grupo))];
+    const relRules = { mano: ['manoM2'].concat(q.piso > 1 ? ['fPiso' + q.piso] : []).concat(q.dif !== 'baja' ? [q.dif === 'media' ? 'fDifMedia' : 'fDifAlta'] : []), ayudante: ['jornal', 'm2Dia'], traslado: [q.trasZona === 'sr' ? 'trasSR' : 'trasLM'] };
+    if (q.soporte === 'postes') relRules.mano.push('plantarPoste');
+    const falt = c.pendientes;
+    return (falt.length ? '<div class="warn">Falta' + (falt.length === 1 ? '' : 'n') + ' el precio de ' + esc(falt.map(l => l.nombre).join(', ')) + '. Tócalo para ponerlo.</div>' : '') +
+      '<div class="between" style="margin:2px 0 8px"><span class="muted">Material ' + money(c.materiales) + ' · ' + Math.round(c.kg) + ' kg de fierro</span><button class="linkb" data-act="verDet">' + (verDet ? 'Ocultar detalle' : 'Ver detalle') + '</button></div>' +
+      '<div class="card tight list">' + grupos.map(g => '<div class="gh">' + esc(g) + '</div>' + c.lines.filter(l => l.grupo === g).map(l => {
+        const o = l.tipo === 'material' ? l.origen : (l.costo == null ? 'falta' : ruleOrig(relRules[l.tipo] || []));
+        const tapTo = l.tipo === 'material' ? '#/precios/' + l.id : '#/ajustes';
+        return '<a class="it tap" href="' + tapTo + '" style="text-decoration:none;color:inherit"><div class="grow"><div class="nm">' + esc(l.nombre) + '</div><div class="ds">' + esc(l.cantTxt) + (verDet ? ' · ' + esc(l.detalle) : '') + '</div>' + (verDet ? '<div style="margin-top:6px">' + chip(o) + '</div>' : '') + '</div>' +
+          '<div class="rt">' + (l.costo == null ? '<span class="miss">Falta precio</span>' : '<span class="money">' + money(l.costo) + '</span>') + (verDet && l.tipo === 'material' && l.precio != null ? '<span class="small muted">' + money(l.precio) + ' / ' + esc(l.unidad) + '</span>' : '') + '</div></a>';
+      }).join('')).join('') + '</div>' +
+      '<p class="muted small">Toca un material para cambiar su precio.</p>';
   }
   const fmtP = x => (Math.round(x * 10) / 10).toString();
   const fm = x => (+x).toFixed(2) + ' m';
   // Cuánto se va y cuánto le queda (solo para el maestro, no sale en la proforma)
-  function ganancia(q, c) {
-    const row = (l, v, cls, sub) => '<div class="between" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>' + l + (sub ? '<br><span class="small muted">' + sub + '</span>' : '') + '</span><span class="money' + (cls ? ' ' + cls : '') + '">' + v + '</span></div>';
-    const sub = ['mano de obra ' + money(c.mano)].concat(c.plantado ? ['plantado ' + money(c.plantado)] : []).concat(c.margenS > 0.005 ? ['margen ' + money(c.margenS)] : []).join(' + ');
-    return '<div class="card"><div class="lbl" style="margin-top:0">Cuánto se va y cuánto te queda</div>' +
-      row('Cobras', money(c.total)) +
-      row('Material', '− ' + money(c.materiales), 'neg', c.pendientes.some(l => l.tipo === 'material') ? 'Sin contar los materiales que no tienen precio' : '') +
+  function tabGanancia(q, c) {
+    const row = (l, v, cls, s) => '<div class="between gr1"><span>' + l + (s ? '<br><span class="small muted">' + s + '</span>' : '') + '</span><span class="money' + (cls ? ' ' + cls : '') + '">' + v + '</span></div>';
+    const de = ['mano de obra ' + money(c.mano)].concat(c.plantado ? ['plantado ' + money(c.plantado)] : []).concat(c.margenS > 0.005 ? ['margen ' + money(c.margenS)] : []).join(' + ');
+    return '<div class="card">' +
+      row('<b>Cobras</b>', '<b>' + money(c.total) + '</b>') +
+      row('Material', '− ' + money(c.materiales), 'neg', c.pendientes.some(l => l.tipo === 'material') ? 'Sin los materiales que no tienen precio' : '') +
       row('Ayudante', '− ' + money(c.ayud), 'neg', c.dias + (c.dias === 1 ? ' día' : ' días')) +
       (c.traslado ? row('Traslado', '− ' + money(c.traslado), 'neg') : '') +
       (q.factura ? row('IGV', '− ' + money(c.igv), 'neg', 'Se paga a SUNAT') : '') +
       '<div class="between" style="padding-top:10px"><b>Te queda</b><span class="big ok">' + money(c.queda) + '</span></div>' +
-      '<div class="small muted" style="margin-top:4px">' + esc(sub) + '. Esto es solo para ti: no sale en la proforma.</div></div>';
+      '<div class="small muted" style="margin-top:4px">' + esc(de) + '. Solo lo ves tú: no sale en la proforma.</div></div>' +
+      '<div class="card">' + row('Adelanto al empezar (' + fmtP(c.adelantoP) + '%)', money(c.adelanto)) + row('Saldo al entregar', money(c.saldo)) +
+      '<label class="row" style="justify-content:space-between;cursor:pointer;padding-top:10px"><span><b>Con factura</b><br><span class="small muted">Suma IGV de ' + S.R.igv + '%</span></span><input type="checkbox" data-q="factura" ' + (q.factura ? 'checked' : '') + ' style="width:24px;height:24px"></label></div>' +
+      '<p class="muted small">' + money(c.porM2) + ' por m² de planta. ' + (S.R.margen ? 'Incluye tu margen de ' + S.R.margen + '%.' : 'Sin margen: tu ganancia es tu mano de obra.') + ' El adelanto y el margen se cambian en Ajustes.</p>';
   }
-  // Lista de cortes pieza por pieza, barra por barra
+  // Lista de cortes: primero qué comprar y cómo cortar; las piezas se ven si se piden
   function cortesView(q, c) {
     if (!c.cortes.length) return '<div class="card empty">No hay tubos que cortar en esta cotización.</div>';
     const tot = c.cortes.reduce((t, p) => t + p.compra, 0);
-    return '<div class="info">Medidas teóricas sacadas del cálculo. Mide en la obra antes de cortar: cada corte de disco se come unos 3 mm.</div>' +
-      c.cortes.map(p => '<div class="card">' +
-        '<div class="between"><b>' + esc(p.nombre) + '</b><span class="chip blu">' + p.compra + (p.compra === 1 ? ' barra' : ' barras') + ' de 6 m</span></div>' +
-        '<div class="lbl">Piezas</div>' + p.piezas.map(z => '<div class="cut"><span class="n">' + z.cant + '</span><span class="l">' + fm(z.largo) + '</span><span class="u">' + esc(z.uso) +
-          (z.largo > 6 ? ' · ' + Math.floor(z.largo / 6 + 1e-9) + (Math.floor(z.largo / 6 + 1e-9) === 1 ? ' barra entera' : ' barras enteras') + ' + ' + fm(z.largo - 6 * Math.floor(z.largo / 6 + 1e-9)) + ' soldado' : '') + '</span></div>').join('') +
+    return '<p class="muted small" style="margin-bottom:10px">' + tot + ' barras de 6 m en total. Medidas teóricas: mide en la obra antes de cortar.</p>' +
+      c.cortes.map((p, i) => '<div class="card">' +
+        '<div class="between"><b>' + esc(p.nombre) + '</b><span class="chip blu">' + p.compra + (p.compra === 1 ? ' barra' : ' barras') + '</span></div>' +
         '<div class="lbl">Corta en este orden</div>' + p.patrones.map(t => '<div class="cut"><span class="n">' + t.cant + '</span><span class="l">' + (t.cant === 1 ? 'barra' : 'barras') + '</span><span class="u">' +
           (t.cortes.length === 1 && t.cortes[0].largo >= 6 - 1e-6 ? 'entera, sin cortar' : t.cortes.map(x => fm(x.largo)).join(' + ') + (t.sobra >= 0.005 ? ' · sobra ' + fm(t.sobra) : '')) + '</span></div>').join('') +
-        '<p class="small muted" style="margin-top:8px">Aprovechas ' + Math.round(p.aprov * 100) + '% del tubo.' +
-          (p.retazos.length ? ' Te quedan ' + p.retazos.length + (p.retazos.length === 1 ? ' pedazo' : ' pedazos') + ' de más de 30 cm (el mayor de ' + fm(p.retazos[0]) + ') para refuerzos o tapas.' : '') +
-          (p.reserva > 0 ? ' Se compra' + (p.reserva === 1 ? ' 1 barra' : 'n ' + p.reserva + ' barras') + ' de reserva por la merma de ' + S.R.merma + '%.' : '') + '</p></div>').join('') +
-      '<p class="muted small">En total: ' + tot + ' barras de 6 m. Con estas barras se calcula el material de la cotización.</p>' +
-      '<div class="btns"><button class="btn" data-act="copyCortes">Copiar lista</button><button class="btn primary" data-act="waCortes">Enviar por WhatsApp</button></div>';
+        (p.reserva > 0 ? '<div class="cut"><span class="n">' + p.reserva + '</span><span class="l">de reserva</span><span class="u">por la merma de ' + S.R.merma + '%</span></div>' : '') +
+        det('pz' + i, 'Piezas y retazos', 'Aprovechas ' + Math.round(p.aprov * 100) + '% del tubo',
+          p.piezas.map(z => '<div class="cut"><span class="n">' + z.cant + '</span><span class="l">' + fm(z.largo) + '</span><span class="u">' + esc(z.uso) +
+            (z.largo > 6 ? ' · ' + Math.floor(z.largo / 6 + 1e-9) + (Math.floor(z.largo / 6 + 1e-9) === 1 ? ' barra entera' : ' barras enteras') + ' + ' + fm(z.largo - 6 * Math.floor(z.largo / 6 + 1e-9)) + ' soldado' : '') + '</span></div>').join('') +
+          (p.retazos.length ? '<p class="small muted" style="margin-top:6px">Te quedan ' + p.retazos.length + (p.retazos.length === 1 ? ' pedazo' : ' pedazos') + ' de más de 30 cm (el mayor de ' + fm(p.retazos[0]) + ') para refuerzos o tapas.</p>' : '')) +
+        '</div>').join('') +
+      '<div class="btns"><button class="btn" data-act="copyCortes">Copiar lista</button><button class="btn" data-act="waCortes">Mandar por WhatsApp</button></div>';
   }
+  async function tabEnviar(q, c) {
+    const parts = CALC.partidas(c);
+    const u = await photoURL(q.fotos && q.fotos.despues);
+    return '<div class="card">' + field('cliente', 'Cliente', q.cliente, { ph: 'Nombre del cliente' }) + field('telefono', 'Celular del cliente', q.telefono, { ph: '9 dígitos, para WhatsApp', type: 'tel' }) +
+      field('lugar', 'Lugar de la obra', q.lugar, { ph: 'Distrito o dirección', cls: 'last' }) + '</div>' +
+      (c.pendientes.length ? '<div class="warn">Faltan ' + c.pendientes.length + ' precios. La proforma saldrá como referencial.</div>' : '') +
+      '<div class="card"><div class="between" style="margin-bottom:4px"><span class="muted">Lo que ve el cliente</span><span class="chip">' + esc(q.codigo || 'nueva') + '</span></div>' +
+      parts.map(p => '<div class="between gr1"><span>' + esc(p.n) + (p.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(p.monto) + '</span></div>').join('') +
+      (q.factura ? '<div class="between" style="padding-top:8px"><span class="muted">IGV ' + S.R.igv + '%</span><span class="money">' + money(c.igv) + '</span></div>' : '') +
+      '<div class="between" style="padding-top:10px"><b>' + (q.factura ? 'Total' : 'Total sin IGV') + '</b><span class="big">' + money(c.total) + '</span></div>' +
+      '<div class="small muted" style="margin-top:4px">Adelanto ' + money(c.adelanto) + ' al empezar y saldo ' + money(c.saldo) + ' al entregar.</div></div>' +
+      '<button class="btn primary block" data-act="wa" style="margin-bottom:10px">Enviar por WhatsApp</button>' +
+      '<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="pdf">Descargar PDF</button>' + (canShareFiles() ? '<button class="btn" data-act="sharePdf">Compartir PDF</button>' : '') + '</div>' +
+      det('notas', 'Notas para el cliente', q.notas ? q.notas.slice(0, 60) : 'Forma de pago, plazo, garantía', '<textarea class="input" data-q="notas" placeholder="Forma de pago, plazo de entrega, garantía…">' + esc(q.notas) + '</textarea>') +
+      det('seg', 'Seguimiento del trabajo', estadoTxt(q.estado) + (q.cobrado != null && q.cobrado !== '' ? ' · cobrado ' + money(q.cobrado) : ''),
+        '<label class="field"><span>Estado</span><select class="input" data-q="estado">' + ESTADOS.map(e => '<option value="' + e[0] + '"' + (q.estado === e[0] ? ' selected' : '') + '>' + e[1] + '</option>').join('') + '</select></label>' +
+        '<label class="field"><span>Monto cobrado (S/)</span><input class="input" data-q="cobrado" inputmode="decimal" value="' + (q.cobrado == null ? '' : q.cobrado) + '" placeholder="Lo que realmente se cobró"></label>' +
+        '<div class="photos">' + photoBox('despues', 'Foto de después', 'El techo terminado', q.fotos.despues, u) + '</div>') +
+      '<div class="btns" style="margin-top:4px"><button class="btn sm" data-act="dup">Duplicar</button><button class="btn sm danger" data-act="del">Eliminar</button></div>';
+  }
+
   function cortesTxt(q, c) {
     let t = 'Lista de cortes ' + q.codigo + (q.cliente ? ' · ' + q.cliente : '') + '\n' + TIPO[q.tipo] + ' ' + (+q.largo).toFixed(2) + ' × ' + (+q.ancho).toFixed(2) + ' m\n';
     c.cortes.forEach(p => {
@@ -357,22 +375,6 @@
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
   }
 
-  // ---------- TRABAJOS ----------
-  function jobs() {
-    const f = filtro, term = f.buscar.toLowerCase();
-    const list = S.quotes.filter(q => (f.estado === 'todas' || q.estado === f.estado) && (!term || [q.cliente, q.lugar, q.codigo].join(' ').toLowerCase().includes(term)));
-    const cobr = S.quotes.filter(q => q.cobrado != null && q.cobrado !== '');
-    const tot = cobr.reduce((t, q) => t + (+q.cobrado || 0), 0);
-    return top('Trabajos', (S.quotes.length === 1 ? '1 cotización guardada' : S.quotes.length + ' cotizaciones guardadas') + ' en este celular') +
-      (cobr.length ? '<div class="card"><div class="between"><span class="muted">Cobrado en ' + cobr.length + ' trabajos</span><span class="money">' + money(tot) + '</span></div></div>' : '') +
-      '<input class="input" data-filter="buscar" value="' + esc(f.buscar) + '" placeholder="Buscar por cliente, lugar o código" style="margin-bottom:10px" aria-label="Buscar">' +
-      '<div class="chips">' + [['todas', 'Todas']].concat(ESTADOS).map(e => '<button class="pill' + (f.estado === e[0] ? ' on' : '') + '" data-act="festado" data-v="' + e[0] + '">' + e[1] + '</button>').join('') + '</div>' +
-      (list.length ? '<div class="card tight list">' + list.map(quoteRow).join('') + '</div>' : '<div class="card empty">No hay cotizaciones con ese filtro.</div>') +
-      '<h2 style="margin-top:18px">Trabajos de referencia</h2><p class="muted small" style="margin-bottom:8px">Del expediente de Multiservicios Angel, para comparar precios.</p>' +
-      '<div class="card tight list">' + D.REF_JOBS.map(j => '<div class="it"><div class="grow"><div class="nm">' + esc(j.n) + '</div><div class="ds">' + esc(j.d) + ' · ' + esc(j.u) + '</div></div><div class="rt"><span class="money">' + money(j.p) + '</span></div></div>').join('') + '</div>' +
-      nav('jobs');
-  }
-
   // ---------- PRECIOS ----------
   function prices(openId) {
     const f = filtro;
@@ -381,7 +383,7 @@
     const cats = ['Todos', 'Faltan'].concat([...new Set(S.prices.map(p => p.cat))]);
     const term = f.q.toLowerCase();
     const list = S.prices.filter(p => (f.cat === 'Todos' || (f.cat === 'Faltan' ? !latest(p) : p.cat === f.cat)) && (!term || p.nombre.toLowerCase().includes(term)));
-    return top('Precios', 'Cada precio nuevo se suma al historial') +
+    return top('Precios', 'Toca un material para ver o cambiar su precio') +
       '<label class="card ocrbtn"><div class="grow"><b>Leer cotización de proveedor</b><div class="small muted">Toma o elige una foto. Te muestro los precios que leo y tú confirmas antes de guardar.</div></div>' +
       '<span class="btn sm primary" aria-hidden="true">Foto</span><input type="file" accept="image/*" data-act-file="ocr" class="sr" aria-label="Foto de la cotización del proveedor"></label>' +
       '<input class="input" data-filter="q" value="' + esc(f.q) + '" placeholder="Buscar material" style="margin-bottom:10px" aria-label="Buscar material">' +
@@ -398,7 +400,7 @@
     const l = latest(p), open = filtro.open === p.id;
     const hist = (p.hist || []).slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
     return '<div class="it tap" data-act="openPrice" data-id="' + p.id + '" aria-expanded="' + open + '"><div class="grow"><div class="nm">' + esc(p.nombre) + '</div><div class="ds">' + esc(p.unidad) + (l ? ' · ' + esc(l.proveedor || '') + ' · ' + fdate(l.fecha) : '') + '</div>' +
-      '<div style="margin-top:6px">' + chip(l ? (l.estado || 'propio') : 'falta') + (hist.length > 1 ? ' <span class="chip">' + hist.length + ' precios</span>' : '') + '</div></div>' +
+      (l ? '' : '<div style="margin-top:6px">' + chip('falta') + '</div>') + '</div>' +
       '<div class="rt">' + (l ? '<span class="money">' + money(l.precio) + '</span>' : '<span class="miss">Falta</span>') + '</div></div>' +
       (open ? '<div style="padding:0 14px 14px">' + (p.nota ? '<div class="info">' + esc(p.nota) + '</div>' : '') +
         (hist.length ? '<div class="hist" style="margin-bottom:10px">' + hist.map(h => '<div class="h1"><span>' + fdate(h.fecha) + ' · ' + esc(h.proveedor || 'sin proveedor') + ' ' + chip(h.estado || 'propio') + (h.foto ? ' <button class="linkb" data-act="verFoto" data-id="' + esc(h.foto) + '">ver foto</button>' : '') + '</span><span class="row"><b class="money">' + money(h.precio) + '</b><button class="x" data-act="delHist" data-id="' + p.id + '" data-i="' + p.hist.indexOf(h) + '" aria-label="Borrar este precio">×</button></span></div>').join('') + '</div>' : '') +
@@ -493,18 +495,20 @@
   function settings() {
     const e = S.empresa, grupos = [...new Set(S.rules.map(r => r.grupo))];
     const ej = S.rules.filter(r => r.origen === 'ejemplo').length;
-    return top('Ajustes', 'Datos del taller y reglas de cálculo') +
-      '<h2>Tu taller</h2><div class="card">' +
-      [['nombre', 'Nombre comercial'], ['ruc', 'RUC'], ['telefono', 'Teléfono'], ['direccion', 'Dirección'], ['pie', 'Frase al pie de la proforma']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('') +
+    return top('Ajustes', 'Tu taller y cómo se calcula') +
+      '<div class="card">' + [['nombre', 'Nombre comercial'], ['telefono', 'Teléfono'], ['direccion', 'Dirección']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('') +
+      det('emp', 'Más datos del taller', 'RUC y frase al pie de la proforma', [['ruc', 'RUC'], ['pie', 'Frase al pie de la proforma']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('')) +
       '<p class="muted small">Se guardan solos y salen en cada proforma.</p></div>' +
-      '<h2 style="margin-top:18px">Reglas de cálculo</h2>' + (ej ? '<div class="warn">' + ej + ' reglas siguen con valores de ejemplo. Cámbialas por las tuyas y quedarán como confirmadas.</div>' : '') +
-      grupos.map(g => '<div class="card"><div class="lbl" style="margin-top:0">' + esc(g) + '</div>' + S.rules.filter(r => r.grupo === g).map(r =>
-        '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div><div style="margin-top:4px">' + chip(r.origen) + '</div></div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('') + '</div>').join('') +
-      '<button class="btn block" data-act="resetRules" style="margin-bottom:18px">Volver a los valores iniciales</button>' +
-      '<h2>Copia de seguridad</h2><div class="card"><p class="muted" style="margin-bottom:10px">Todo se guarda solo en este celular. Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
-      '<div class="btns"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div></div>' +
-      '<button class="btn block danger" data-act="wipe" style="margin-top:6px">Borrar todos los datos de este celular</button>' +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v1.2 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<h2 style="margin-top:18px">Reglas de cálculo</h2>' + (ej ? '<p class="muted small" style="margin-bottom:8px">' + ej + ' reglas tienen valores de ejemplo (marcadas). Cámbialas por las tuyas.</p>' : '') +
+      grupos.map(g => { const rs = S.rules.filter(r => r.grupo === g), n = rs.filter(r => r.origen === 'ejemplo').length;
+        return det('g-' + g, g, rs.length + (rs.length === 1 ? ' regla' : ' reglas') + (n ? ' · ' + n + ' de ejemplo' : ''), rs.map(r =>
+          '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div>' + (r.origen === 'ejemplo' ? '<div style="margin-top:4px">' + chip('ejemplo') + '</div>' : '') + '</div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('')); }).join('') +
+      det('opc', 'Copia de seguridad y más', 'Guardar o restaurar tus datos',
+        '<p class="muted" style="margin-bottom:10px">Todo se guarda solo en este celular. Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
+        '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
+        '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
+        '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este celular</button>') +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.0 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       nav('set');
   }
 
@@ -512,66 +516,64 @@
   async function render() {
     const h = location.hash.replace(/^#\/?/, '').split('/');
     const r = h[0] || '';
-    if (r !== 'cot' || tab !== '3d') closeViewer();
     let html;
-    if (r === 'nueva') { if (!W || W.id) startWizard(); html = await wizard(); }
-    else if (r === 'editar') { const q = S.quotes.find(x => x.id === h[1]); if (!q) { location.hash = '#/'; return; } if (!W || W.id !== q.id) startWizard(q); html = await wizard(); }
-    else if (r === 'cot') html = await quoteView(h[1]);
-    else if (r === 'trabajos') html = jobs();
+    if (r === 'nueva') { if (!cur || cur.codigo) nuevaCot(); html = await editor(); }
+    else if (r === 'cot' || r === 'editar') {
+      const q = S.quotes.find(x => x.id === h[1]);
+      if (!q) html = top('No encontrada', '', '#/') + '<div class="card empty">Esta cotización ya no existe.</div>' + nav('home');
+      else { if (cur !== q) { cur = q; tab = 'medidas'; v3on = false; } else if (r === 'editar') tab = 'medidas'; html = await editor(); }
+    }
     else if (r === 'precios') html = prices(h[1]);
     else if (r === 'leer') html = leerView();
     else if (r === 'ajustes') html = settings();
-    else html = home();
+    else { cur = null; tab = 'medidas'; v3on = false; html = home(); }
     closeViewer();
     $app.innerHTML = html;
-    if (r === 'cot' && tab === '3d') { const q = S.quotes.find(x => x.id === h[1]); if (q) mount3d(q); }
+    if ((r === 'cot' || r === 'nueva') && v3on && cur) mount3d(cur);
     if (r === 'precios' && h[1] && h[1] !== 'falta') { const el = document.querySelector('[data-id="' + CSS.escape(h[1]) + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }
   }
-  const curQuote = () => { const h = location.hash.split('/'); return h[1] === 'cot' ? S.quotes.find(x => x.id === h[2]) : null; };
-  async function saveQ(q, rerender) { q.editado = new Date().toISOString(); await DB.saveQuote(q); S.quotes = await DB.quotes(); if (rerender) render(); }
+  const curQuote = () => cur;
+  // Cambio en vivo: dibujo (o 3D), barra de abajo y título, sin redibujar la pantalla
+  let v3T;
+  function vivo() {
+    const q = cur; if (!q) return;
+    const c = calc(q), d = document.getElementById('dib'), b = document.getElementById('barra');
+    if (d) d.innerHTML = dibujo(q, c);
+    if (b) b.innerHTML = barra(c, q);
+    if (viewer) { clearTimeout(v3T); v3T = setTimeout(() => { if (viewer) viewer.build(v3data(q)); }, 250); }
+  }
 
   // ---------- eventos ----------
+  $app.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.det) abiertos[d.dataset.det] = d.open; }, true);
   $app.addEventListener('click', async e => {
-    const t = e.target.closest('[data-act],[data-set],[data-step]');
+    const t = e.target.closest('[data-act],[data-set]');
     if (!t) return;
-    if (t.dataset.set && W) {
-      let v = t.dataset.v; if (['piso'].includes(t.dataset.set)) v = +v;
-      W.q[t.dataset.set] = v; render(); return;
+    if (t.dataset.set && cur) {
+      let v = t.dataset.v; if (t.dataset.set === 'piso') v = +v;
+      cur[t.dataset.set] = v; touch(); render(); return;
     }
-    if (t.dataset.step && W) {
-      const f = t.dataset.step, d = num(t.dataset.d, 0), min = num(t.dataset.min, 0), max = num(t.dataset.max, 1e9);
-      W.q[f] = Math.min(max, Math.max(min, Math.round((num(W.q[f], 0) + d) * 100) / 100));
-      const inp = $app.querySelector('input[data-f="' + f + '"]'); if (inp) { const dec = (inp.value.split('.')[1] || '').length; inp.value = W.q[f].toFixed(dec); }
-      updateLive(); return;
-    }
-    const a = t.dataset.act, q = curQuote();
+    const a = t.dataset.act, q = cur;
     switch (a) {
-      case 'wizNext': W.step = Math.min(4, W.step + 1); render(); window.scrollTo(0, 0); break;
-      case 'wizPrev': W.step = Math.max(1, W.step - 1); render(); window.scrollTo(0, 0); break;
-      case 'wizBack': if (W.step > 1) { W.step--; render(); } else cancelWizard(); break;
-      case 'wizCancel': cancelWizard(); break;
-      case 'goStep': W.step = +t.dataset.n; render(); window.scrollTo(0, 0); break;
-      case 'wizSave': t.disabled = true; await saveWizard(); break;
-      case 'tab': tab = t.dataset.v; render(); break;
-      case 'color': q.color = t.dataset.v; await saveQ(q); if (viewer) viewer.build(v3data(q));
+      case 'tab': tab = t.dataset.v; await render(); { const tb = $app.querySelector('.tabs'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView(); } break;
+      case 'fig': v3on = t.dataset.v === '1'; render(); break;
+      case 'verDet': verDet = !verDet; render(); break;
+      case 'color': q.color = t.dataset.v; touch(); if (viewer) viewer.build(v3data(q));
         $app.querySelectorAll('.swatch').forEach(s => { const on = s.dataset.v === q.color; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on); }); break;
-      case 'view': if (viewer) viewer.setView(t.dataset.v); break;
-      case 'luz': v3opt.luz = v3opt.luz === 'dia' ? 'tarde' : 'dia'; if (viewer) viewer.setLight(v3opt.luz); t.classList.toggle('on', v3opt.luz === 'tarde'); break;
       case 'cotas': v3opt.cotas = !v3opt.cotas; t.classList.toggle('on', v3opt.cotas); if (viewer) viewer.build(v3data(q)); break;
-      case 'copyCortes': try { await navigator.clipboard.writeText(cortesTxt(q, calc(q))); toast('Lista de cortes copiada'); } catch (err) { toast('No se pudo copiar; usa Enviar por WhatsApp'); } break;
+      case 'copyCortes': try { await navigator.clipboard.writeText(cortesTxt(q, calc(q))); toast('Lista de cortes copiada'); } catch (err) { toast('No se pudo copiar; usa Mandar por WhatsApp'); } break;
       case 'waCortes': window.open('https://wa.me/?text=' + encodeURIComponent(cortesTxt(q, calc(q))), '_blank', 'noopener'); break;
-      case 'auto': v3opt.auto = !v3opt.auto; if (viewer) viewer.autoRot = v3opt.auto; t.classList.toggle('on', v3opt.auto); break;
-      case 'pdf': try { makePdf(q).save(pdfName(q)); toast('PDF descargado'); } catch (err) { toast('No se pudo crear el PDF'); console.error(err); } break;
-      case 'sharePdf': try {
+      case 'pdf': await ensureSaved(); try { makePdf(q).save(pdfName(q)); toast('PDF descargado'); } catch (err) { toast('No se pudo crear el PDF'); console.error(err); } break;
+      case 'sharePdf': await ensureSaved(); try {
         const blob = makePdf(q).output('blob'), file = new File([blob], pdfName(q), { type: 'application/pdf' });
         await navigator.share({ files: [file], title: 'Proforma ' + q.codigo });
       } catch (err) { if (err && err.name !== 'AbortError') toast('No se pudo compartir; usa Descargar PDF'); } break;
-      case 'wa': window.open(waLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; await saveQ(q); } break;
-      case 'dup': { const n = JSON.parse(JSON.stringify(q)); n.id = uid(); n.codigo = await nextCode(); n.creado = new Date().toISOString(); n.estado = 'borrador'; n.cobrado = null; n.fotos = { croquis: null, antes: null, despues: null };
-        await saveQ(n); location.hash = '#/cot/' + n.id; toast('Copia ' + n.codigo + ' creada'); break; }
-      case 'del': if (confirm('¿Eliminar la cotización ' + q.codigo + ' y sus fotos? No se puede deshacer.')) {
-        await Promise.all(Object.values(q.fotos || {}).filter(Boolean).map(id => DB.delPhoto(id)));
-        await DB.delQuote(q.id); S.quotes = await DB.quotes(); location.hash = '#/'; toast('Cotización eliminada'); } break;
+      case 'wa': await ensureSaved(); window.open(waLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
+      case 'dup': { await ensureSaved(); const n = JSON.parse(JSON.stringify(q)); n.id = uid(); n.codigo = await nextCode(); n.creado = new Date().toISOString(); n.editado = n.creado; n.estado = 'borrador'; n.cobrado = null; n.fotos = { croquis: null, antes: null, despues: null };
+        await DB.saveQuote(n); S.quotes.unshift(n); tab = 'medidas'; location.hash = '#/cot/' + n.id; toast('Copia ' + n.codigo + ' creada'); break; }
+      case 'del': if (!q.codigo) { cur = null; location.hash = '#/'; break; }
+        if (confirm('¿Eliminar la cotización ' + q.codigo + ' y sus fotos? No se puede deshacer.')) {
+          clearTimeout(saveT); await Promise.all(Object.values(q.fotos || {}).filter(Boolean).map(id => DB.delPhoto(id)));
+          await DB.delQuote(q.id); S.quotes = S.quotes.filter(x => x !== q); cur = null; location.hash = '#/'; toast('Cotización eliminada'); } break;
       case 'festado': filtro.estado = t.dataset.v; render(); break;
       case 'cat': filtro.cat = t.dataset.v; filtro.open = null; if (location.hash !== '#/precios') location.hash = '#/precios'; else render(); break;
       case 'openPrice': if (e.target.closest('button,input,label')) break; filtro.open = filtro.open === t.dataset.id ? null : t.dataset.id; render(); break;
@@ -592,13 +594,21 @@
       case 'verFoto': { const u = await photoURL(t.dataset.id); if (u) window.open(u, '_blank', 'noopener'); else toast('No encontré esa foto en este celular'); break; }
       case 'resetRules': if (confirm('¿Volver todas las reglas a sus valores iniciales?')) { S.rules = D.RULES.map(r => ({ ...r })); await saveRules(); render(); toast('Reglas restauradas'); } break;
       case 'export': exportData(); break;
-      case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este celular? Haz antes una copia si la necesitas.')) { await DB.clearAll(); urls.clear(); await load(); location.hash = '#/'; render(); toast('Datos borrados'); } break;
+      case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este celular? Haz antes una copia si la necesitas.')) { await DB.clearAll(); urls.clear(); cur = null; await load(); location.hash = '#/'; render(); toast('Datos borrados'); } break;
     }
   });
 
   $app.addEventListener('input', e => {
     const t = e.target;
-    if (t.dataset.f && W) { W.q[t.dataset.f] = t.dataset.num ? num(t.value, W.q[t.dataset.f]) : t.value; if (t.dataset.num) updateLive(); return; }
+    if (t.dataset.q && cur && t.type !== 'checkbox' && t.tagName !== 'SELECT') {
+      const f = t.dataset.q;
+      if (t.dataset.num) { const v = num(t.value, NaN); if (isNaN(v) || v < num(t.dataset.min, 0) || v > num(t.dataset.max, 1e9)) return; cur[f] = v; touch(); vivo(); return; }
+      if (f === 'cobrado') return;
+      cur[f] = t.value; touch();
+      if (f === 'cliente') { const h = document.getElementById('htit'); if (h) h.textContent = t.value || 'Sin nombre'; }
+      if (f === 'lugar') { const s = document.getElementById('hsub'); if (s) s.textContent = sub(cur); }
+      return;
+    }
     if (t.dataset.filter) { filtro[t.dataset.filter] = t.value; clearTimeout(t._d); t._d = setTimeout(() => { const pos = t.selectionStart; render().then(() => { const n = $app.querySelector('[data-filter="' + t.dataset.filter + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); }, 250); return; }
     if (t.dataset.ocrf && OCR) { OCR[t.dataset.ocrf] = t.value; return; }
     if (t.dataset.ocr && OCR) { const [i, f] = t.dataset.ocr.split(':'), row = OCR.filas[+i]; if (!row) return;
@@ -608,18 +618,21 @@
   });
   $app.addEventListener('change', async e => {
     const t = e.target;
-    if (t.dataset.f && t.dataset.num && W) { const v = Math.min(num(t.dataset.max, 1e9), Math.max(num(t.dataset.min, 0), num(t.value, W.q[t.dataset.f]))); W.q[t.dataset.f] = v; const dec = (t.value.split('.')[1] || '').length; t.value = v.toFixed(dec); updateLive(); return; }
-    if (t.dataset.qf) { const q = curQuote(); if (!q) return; const f = t.dataset.qf;
-      q[f] = t.type === 'checkbox' ? t.checked : (f === 'cobrado' ? (t.value.trim() === '' ? null : num(t.value, null)) : t.value);
-      await saveQ(q, f === 'factura' || f === 'estado'); if (f === 'cobrado') toast('Monto guardado'); return; }
+    if (t.dataset.q && cur) {
+      const f = t.dataset.q;
+      if (t.dataset.num) { const v = Math.min(num(t.dataset.max, 1e9), Math.max(num(t.dataset.min, 0), num(t.value, cur[f]))); cur[f] = v; t.value = v.toFixed(+t.dataset.dec || 0); touch(); vivo(); return; }
+      if (t.type === 'checkbox') { cur[f] = t.checked; touch(); render(); return; }
+      if (f === 'cobrado') { cur.cobrado = t.value.trim() === '' ? null : num(t.value, null); touch(); toast('Monto guardado'); return; }
+      cur[f] = t.value; touch(); if (f === 'estado') { const s = document.getElementById('hsub'); if (s) s.textContent = sub(cur); }
+      return;
+    }
     if (t.dataset.rule) { const r = S.rules.find(x => x.id === t.dataset.rule), v = t.value.trim() === '' ? null : num(t.value, r.value);
       if (v === r.value) return; if (v == null) { t.value = r.value; return; }
       r.value = v; r.origen = 'propio'; await saveRules(); render(); toast('Regla guardada'); return; }
-    if (t.dataset.photo) { const file = t.files && t.files[0]; if (!file) return;
+    if (t.dataset.photo) { const file = t.files && t.files[0]; if (!file || !cur) return;
       try {
-        const kind = t.dataset.photo;
-        if (W && location.hash.match(/^#\/(nueva|editar)/)) { const id = await storePhoto(W.q.id, kind, file); W.newPhotos.push(id); W.q.fotos[kind] = id; }
-        else { const q = curQuote(); if (!q) return; const old = q.fotos[kind]; q.fotos[kind] = await storePhoto(q.id, kind, file); await saveQ(q); if (old) DB.delPhoto(old); }
+        const q = cur, kind = t.dataset.photo; await ensureSaved();
+        const old = q.fotos[kind]; q.fotos[kind] = await storePhoto(q.id, kind, file); touch(); if (old) DB.delPhoto(old);
         toast('Foto guardada'); render();
       } catch (err) { toast('No se pudo leer la foto'); }
       return; }
@@ -635,12 +648,8 @@
     const n = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0).length;
     b.disabled = !n; b.textContent = 'Guardar ' + n + (n === 1 ? ' precio' : ' precios');
   }
-  function updateLive() {
-    if (!W) return;
-    const c = calc(W.q), el = document.getElementById('live'), lb = document.getElementById('livebar');
-    if (el) el.textContent = live(c);
-    if (lb) lb.innerHTML = liveBar(c);
-  }
+  // Guarda lo pendiente si se cierra la app justo después de escribir
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && cur && cur.codigo) { clearTimeout(saveT); DB.saveQuote(cur); } });
 
   // ---------- copia de seguridad ----------
   const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
