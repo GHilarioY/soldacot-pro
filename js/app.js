@@ -416,7 +416,8 @@
     return new Promise((res, rej) => { if (window.Tesseract) return res(); const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('script')); document.head.appendChild(e); });
   }
   async function leerFoto(file) {
-    OCR = { fase: 'leyendo', pct: 0, msg: 'Preparando la foto…', proveedor: '', fecha: today(), filas: [] };
+    let ultimo = ''; try { ultimo = localStorage.getItem('sc-proveedor') || ''; } catch (e) {}
+    OCR = { fase: 'leyendo', pct: 0, msg: 'Preparando la foto…', proveedor: ultimo, fecha: today(), filas: [] };
     if (location.hash !== '#/leer') location.hash = '#/leer'; else render();
     try {
       const blob = await resize(file, 2000);
@@ -427,11 +428,14 @@
         workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true,
         logger: m => { if (OCR && m.status === 'recognizing text') { OCR.pct = m.progress; OCR.msg = 'Leyendo la foto…'; paintOcr(); } }
       });
-      const { data } = await worker.recognize(blob);
+      let img = blob;
+      try { img = await prepararFoto(blob); } catch (e) { console.warn('sin preparar', e); }
+      const { data } = await worker.recognize(img);
       await worker.terminate();
       if (!OCR || OCR.fase !== 'leyendo') return;
       OCR.texto = data.text || '';
       OCR.filas = OCRP.parse(OCR.texto, S.prices);
+      OCR.fecha = OCRP.fecha(OCR.texto) || OCR.fecha;
       OCR.fase = 'revisar';
     } catch (err) {
       console.error(err);
@@ -439,6 +443,25 @@
       OCR.fase = 'error';
     }
     if (location.hash === '#/leer') render();
+  }
+  // Recorta el papel, lo agranda y lo pasa a blanco y negro: así el lector se equivoca mucho menos
+  function prepararFoto(blob) {
+    return new Promise((res, rej) => {
+      const im = new Image(), u = URL.createObjectURL(blob);
+      im.onload = () => {
+        URL.revokeObjectURL(u);
+        const w = im.naturalWidth, h = im.naturalHeight, a = document.createElement('canvas');
+        a.width = w; a.height = h; const ca = a.getContext('2d'); ca.drawImage(im, 0, 0);
+        const r = OCRP.recorte(ca.getImageData(0, 0, w, h).data, w, h) || [0, w];
+        const cw = r[1] - r[0], k = Math.max(1, Math.min(3, 1200 / cw, Math.sqrt(9e6 / (cw * h))));
+        const b = document.createElement('canvas'); b.width = Math.round(cw * k); b.height = Math.round(h * k);
+        const cb = b.getContext('2d'); cb.imageSmoothingQuality = 'high'; cb.drawImage(a, r[0], 0, cw, h, 0, 0, b.width, b.height);
+        const d = cb.getImageData(0, 0, b.width, b.height); OCRP.binarizar(d.data, b.width, b.height); cb.putImageData(d, 0, 0);
+        b.toBlob(x => x ? res(x) : rej(new Error('foto')), 'image/png');
+      };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('foto')); };
+      im.src = u;
+    });
   }
   function paintOcr() {
     const el = document.getElementById('ocrprog'); if (!el || !OCR) return;
@@ -450,27 +473,29 @@
     const foto = OCR.fotoURL ? '<img class="ocrimg" src="' + OCR.fotoURL + '" alt="Foto de la cotización">' : '';
     let body;
     if (OCR.fase === 'leyendo') {
-      body = foto + '<div class="card" id="ocrprog"><div class="prog"><i style="width:' + Math.round((OCR.pct || 0) * 100) + '%"></i></div><span class="small muted">' + esc(OCR.msg) + '</span></div>' +
+      body = '<div class="card" id="ocrprog"><div class="prog"><i style="width:' + Math.round((OCR.pct || 0) * 100) + '%"></i></div><span class="small muted">' + esc(OCR.msg) + '</span></div>' +
         '<p class="muted small">La foto se lee en este celular, no se envía a ningún lado.</p>';
     } else if (OCR.fase === 'error') {
-      body = foto + '<div class="warn">No pude leer la foto. Revisa que tengas internet la primera vez, o vuelve a intentarlo.</div>' +
+      body = '<div class="warn">No pude leer la foto. Revisa que tengas internet la primera vez, o vuelve a intentarlo.</div>' +
         '<label class="btn block primary">Probar con otra foto<input type="file" accept="image/*" data-act-file="ocr" class="sr"></label>';
     } else {
       const opts = sel => '<option value="">No guardar esta línea</option>' + S.prices.map(p => '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('');
       const n = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0).length;
-      body = '<div class="info">Revisa cada línea: el material, el precio y que sea el precio por la unidad que dice. Solo se guardan las líneas marcadas.</div>' +
+      const avis = OCR.filas.filter(f => f.matId && (f.avisos || []).length).length;
+      body = '<div class="info">Leí ' + OCR.filas.length + (OCR.filas.length === 1 ? ' línea' : ' líneas') + ' y reconocí ' + OCR.filas.filter(f => f.matId).length + ' de tus materiales. Solo se guardan las marcadas.' + (avis ? ' Mira las que tienen nota en rojo antes de guardar.' : '') + '</div>' +
         '<div class="card"><label class="field"><span>Proveedor y sede</span><input class="input" data-ocrf="proveedor" value="' + esc(OCR.proveedor) + '" placeholder="Ej.: Texas City La Merced"></label>' +
         '<label class="field" style="margin-bottom:0"><span>Fecha de la cotización</span><input class="input" type="date" data-ocrf="fecha" value="' + esc(OCR.fecha) + '"></label></div>' +
         (OCR.filas.length ? OCR.filas.map((f, i) => {
           const m = S.M[f.matId], ahora = m && m.precio != null ? money(m.precio) : null;
           return '<div class="card ocrrow' + (f.usar ? ' on' : '') + '"><label class="row" style="gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-ocr="' + i + ':usar"' + (f.usar ? ' checked' : '') + ' style="width:22px;height:22px;margin-top:2px">' +
-            '<span class="grow"><span class="small muted">Leí: “' + esc(f.texto) + '”</span>' + (f.dudoso ? '<br><span class="miss small">Revisa el precio: puede ser el importe total y no el precio por unidad.</span>' : '') + '</span></label>' +
+            '<span class="grow"><span class="small muted">Leí: ' + esc(f.texto) + '</span>' + (f.avisos || []).map(a => '<br><span class="miss small">' + esc(a) + '</span>').join('') + '</span></label>' +
             '<label class="field" style="margin:10px 0 8px"><span>Material</span><select class="input" data-ocr="' + i + ':matId">' + opts(f.matId) + '</select></label>' +
             '<div class="grid2"><label class="field" style="margin:0"><span>Precio (S/)' + (m ? ' por ' + esc(m.unidad) : '') + '</span><input class="input" inputmode="decimal" data-ocr="' + i + ':precio" value="' + (f.precio == null ? '' : f.precio) + '"></label>' +
             '<div class="small muted" style="align-self:end;padding-bottom:10px">' + (ahora ? 'Ahora: ' + ahora : (m ? 'Sin precio aún' : '')) + '</div></div></div>';
         }).join('') : '<div class="warn">No encontré precios en la foto. Prueba con una foto más cerca, derecha y con buena luz, o anota los precios en cada material.</div>') +
-        '<details class="card"><summary class="small" style="cursor:pointer">Ver todo el texto que leí</summary><pre class="ocrtxt">' + esc(OCR.texto || '') + '</pre></details>' +
-        foto +
+        '<details class="card"><summary class="small" style="cursor:pointer">Ver la lista tal como la leí</summary><pre class="ocrtxt">' + esc(OCRP.textoVisible(OCR.texto) || '') + '</pre></details>' +
+        (foto ? '<details class="card"><summary class="small" style="cursor:pointer">Ver la foto</summary>' + foto + '</details>' : '') +
+        '<p class="muted small">La foto no se guarda: solo los precios que marques. Los datos del comprador que trae la boleta no se guardan.</p>' +
         '<div class="footsp"></div><div class="foot"><div class="in"><button class="btn" data-act="ocrCancel">Cancelar</button><button class="btn primary" data-act="ocrSave"' + (n ? '' : ' disabled') + '>Guardar ' + n + (n === 1 ? ' precio' : ' precios') + '</button></div></div>';
     }
     return top('Leer cotización', 'Foto de la cotización de tu proveedor', '#/precios') + body + (OCR.fase === 'revisar' ? '' : nav('prices'));
@@ -478,12 +503,11 @@
   async function guardarOcr() {
     const filas = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0);
     if (!filas.length) { toast('Marca al menos una línea con material y precio'); return; }
-    const fotoId = 'proveedor-cotizacion-' + Date.now();
-    await DB.savePhoto({ id: fotoId, quote: 'proveedor', kind: 'cotizacion', blob: OCR.foto, fecha: new Date().toISOString() });
+    try { if (OCR.proveedor.trim()) localStorage.setItem('sc-proveedor', OCR.proveedor.trim()); } catch (e) {}
     filas.forEach(f => {
       const p = S.prices.find(x => x.id === f.matId); if (!p) return;
       p.hist = p.hist || [];
-      p.hist.push({ precio: Math.round(f.precio * 100) / 100, fecha: OCR.fecha || today(), proveedor: OCR.proveedor.trim() || 'Cotización en foto', estado: 'propio', foto: fotoId });
+      p.hist.push({ precio: Math.round(f.precio * 100) / 100, fecha: OCR.fecha || today(), proveedor: OCR.proveedor.trim() || 'Cotización en foto', estado: 'propio' });
     });
     await savePrices();
     if (OCR.fotoURL) URL.revokeObjectURL(OCR.fotoURL);
@@ -508,7 +532,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este celular</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.0 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       nav('set');
   }
 
@@ -638,7 +662,7 @@
       return; }
     if (t.dataset.ocr && OCR) { const [i, f] = t.dataset.ocr.split(':'), row = OCR.filas[+i]; if (!row) return;
       if (f === 'usar') row.usar = t.checked;
-      if (f === 'matId') { row.matId = t.value || null; row.usar = !!row.matId; }
+      if (f === 'matId') { row.matId = t.value || null; OCRP.ajustar(row, S.prices.find(p => p.id === row.matId)); row.usar = !!row.matId; }
       render(); return; }
     if (t.dataset.actFile === 'ocr') { const file = t.files && t.files[0]; if (file) leerFoto(file); t.value = ''; return; }
     if (t.dataset.actFile === 'import') { const file = t.files && t.files[0]; if (file) importData(file); }

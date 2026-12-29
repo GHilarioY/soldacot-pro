@@ -1,5 +1,9 @@
-/* SoldaCot Pro · lee el texto de la foto de una cotización y propone precio y material por línea.
-   No cambia nada solo: el maestro revisa cada línea antes de guardar. */
+/* SoldaCot Pro · lee el texto de la foto de una cotización o boleta y propone precio y material por línea.
+   No cambia nada solo: el maestro revisa cada línea antes de guardar.
+   Entiende dos formas:
+   - una línea por producto: "10 TUBO RECT 2X1 42.50 425.00"
+   - boletas tipo ferretería grande: "[06393] RECT LAC 50*100*1.8" y abajo "13.00 UND 91.10 1184.30"
+   Además prepara la foto antes de leerla (recorta el papel y lo pasa a blanco y negro). */
 (function (root) {
   'use strict';
 
@@ -25,19 +29,34 @@
     cumb: [['cumbrera', 5]],
     canal: [['canaleta', 5], ['canal ', 2]],
     plan: [['acanalada', 3], ['1/27', 2]],
-    zinc: [['zincromato', 5], ['zinc cromato', 5]],
+    zinc: [['zincromato', 5], ['zinc cromato', 5], ['zincromat', 4]],
     anti: [['anticorrosiv', 5]],
-    esm: [['esmalte', 4], ['gloss', 3]],
-    thin: [['thinner', 5], ['tinner', 5], ['thiner', 5], ['diluyente', 3]],
-    auto: [['autoperforante', 5], ['auto perforante', 5], ['autorroscante', 4], ['autoroscante', 4]],
+    esm: [['esmalte', 4], ['gloss', 3], ['gldss', 3], ['gl.dss', 3], ['anypsa', 3]],
+    thin: [['thinner', 5], ['tinner', 5], ['thiner', 5], ['triner', 4], ['diluyente', 3]],
+    auto: [['autoperforante', 5], ['auto perforante', 5], ['autoperfor', 4], ['autorroscante', 4], ['autoroscante', 4]],
     torn: [['tornillo', 3]],
     perno: [['perno', 3], ['expansion', 2]],
     apoyo: [['placa', 3]],
     sold: [['soldadura', 4], ['electrodo', 4], ['punto azul', 3], ['cellocord', 3], ['supercito', 3]],
-    disc: [['disco', 4]]
+    disc: [['disco', 4], ['cort rap', 3], ['cortrap', 3]]
+  };
+  // Lo que descarta un material aunque se parezca (otra medida de disco, por ejemplo)
+  const NEG = {
+    disc: [/\b(7|9|14)\s*"/, /\b(7|9|14)\s*pulg/, /\b14\b/, /\b180\s*mm/, /\b230\s*mm/, /\b355/],
+    apoyo: [/tornillo/, /p\/?\s*placa/]
+  };
+  // Medidas que el lector suele leer mal ("2*1*1.5" sale "24141.5", "50*100" sale "$0*100")
+  const RX = {
+    tubo21: [/\b2\s*[x4+]\s*1\s*[x4+]\s*1[.,]5\b/],
+    t50100: [/[5s$]0\s*[x4+]\s*100\b/],
+    t4080: [/\b40\s*[4+]\s*80\b/]
   };
   const STOP = new Set(['para', 'con', 'tubo', 'rect', 'barra', 'plancha', 'galon', 'unidad', 'metal', 'negro', 'negra']);
   const SKIP = /\b(sub ?total|total|igv|r\.?u\.?c|fecha|telefono|telf|celular|cel\.|correo|email|cuenta|banco|bcp|interbank|son\s*:|direccion|atencion|validez|vendedor|cliente|senor|sres?)\b/;
+  // Datos del cliente: nunca se muestran ni se usan
+  const PERSONA = /\b(s[nñ]r|sres?|senor(es)?|cliente|razon social|iden|ident|dni|doc\.?|documento|direccion|direcc|vendedor|cajero|atendido)\b/;
+  const CABECERA = /\b(producto|descripcion|detalle|articulo)\b.*\b(cant|cantidad|precio|p\.?\s*unit|importe|total)\b|\bcant(idad)?\b.*\b(descripcion|producto|precio|importe)\b/;
+  const FIN = /\b(son\s*:|sub ?total|op\.?\s*(gratuita|exonerada|gravada|inafecta)|total\s*(s\/|\$|5\/|:))/;
 
   // "1,250.50" "1.250,50" "30.00" "30,5" "80" → número
   function toNum(raw) {
@@ -65,22 +84,92 @@
 
   function puntaje(desc, p) {
     const t = ' ' + norm(desc) + ' ';
+    if ((NEG[p.id] || []).some(r => r.test(t))) return 0;
     let s = 0;
     (KW[p.id] || []).forEach(([k, w]) => { if (t.includes(k)) s += w; });
+    if (!s && (RX[p.id] || []).some(r => r.test(t))) s += 4;
     norm(p.nombre).split(/[^a-z0-9/.]+/).filter(w => w.length >= 4 && !STOP.has(w)).forEach(w => { if (t.includes(w)) s += 1; });
     return s;
   }
+  function elegir(desc, prices) {
+    let best = null, score = 0;
+    prices.forEach(p => { const s = puntaje(desc, p); if (s > score) { score = s; best = p; } });
+    return score >= 3 ? { p: best, score } : { p: null, score };
+  }
 
+  // Espesor del tubo: "50x100x1.8" → 1.8
+  const espesor = s => { const m = norm(s).match(/\d+(?:\.\d+)?x\d+(?:\.\d+)?x(\d+(?:\.\d+)?)/); return m ? +m[1] : null; };
+
+  // Unidad de venta del proveedor
+  function unidadProv(t) {
+    const pq = t.match(/\b(caja|cja|paquete|paq|pqt|bolsa|bls|blister)\s*x\s*([0-9s]{1,4})\s*(kl|kg|kgs|k|und|unid|u)?\b/);
+    if (pq) { const n = parseInt(pq[2].replace(/s/g, '5'), 10); return { u: /k/.test(pq[3] || '') ? 'pkg' : 'paq', n, txt: pq[0] }; }
+    const tests = [['mil', /\b(mil|millar|mll)\b/], ['ciento', /\b(ciento|cto|cien)\b/], ['gl', /\b(gl|gln|gal|galon|g1|6l)\b/], ['kg', /\b(kg|kgs|kl|ks|kilo)\b/],
+      ['m2', /\bm2\b/], ['m', /\b(mt|mts|ml|metro)\b/], ['par', /\bpar\b/], ['und', /\b(und|unid|unidad|pza|uni)\b/]];
+    for (const [u, re] of tests) { const m = t.match(re); if (m) return { u, n: 1, txt: m[0] }; }
+    return null;
+  }
+  const UTXT = { und: 'unidad', gl: 'galón', kg: 'kg', m: 'metro', m2: 'm²', par: 'par', mil: 'millar', ciento: 'ciento' };
+  const r2 = v => Math.round(v * 100) / 100;
+  const fmt = v => 'S/ ' + r2(v).toFixed(2);
+
+  // Pasa el precio de la boleta a la unidad del material. ok=false: no se puede pasar solo, hay que revisar.
+  function convertir(precio, up, unidad) {
+    if (precio == null || !up) return { precio, nota: '', ok: true };
+    const a = norm(unidad || ''), P = precio, n = up.n || 1;
+    const de = up.u === 'paq' ? 'caja o paquete de ' + n : up.u === 'pkg' ? 'paquete de ' + n + ' kg' : UTXT[up.u];
+    const igual = { precio: P, nota: '', ok: true };
+    const conv = (v, que) => ({ precio: r2(v), nota: 'La boleta lo vende por ' + de + ' a ' + fmt(P) + '. Lo pasé a ' + fmt(v) + ' ' + que + '.', ok: true });
+    if (/ciento/.test(a)) {
+      if (up.u === 'paq' && n >= 50) return conv(P * 100 / n, 'el ciento');
+      if (up.u === 'mil') return conv(P / 10, 'el ciento');
+      if (up.u === 'ciento') return igual;
+    } else if (/millar/.test(a)) {
+      if (up.u === 'mil') return igual;
+      if (up.u === 'paq' && n >= 50) return conv(P * 1000 / n, 'el millar');
+      if (up.u === 'ciento') return conv(P * 10, 'el millar');
+    } else if (/^kg$|\bkg\b/.test(a)) {
+      if (up.u === 'kg') return igual;
+      if (up.u === 'pkg' && n > 0) return conv(P / n, 'el kg');
+    } else if (/caja de \d+/.test(a)) {
+      const c = +a.match(/caja de (\d+)/)[1];
+      if (up.u === 'paq' && n === c) return igual;
+      if (up.u === 'paq' && n > 0) return conv(P * c / n, 'la caja de ' + c);
+    } else if (/galon/.test(a)) {
+      if (up.u === 'gl') return igual;
+    } else if (/m2|m²/.test(unidad || '')) {
+      if (up.u === 'm2') return igual;
+    } else if (/barra|placa|plancha|pieza|und|media/.test(a)) {
+      if (up.u === 'und') return igual;
+    }
+    return { precio: P, nota: 'La boleta lo vende por ' + de + ' y tu material es por ' + unidad + ': revisa que el precio sea por la misma unidad.', ok: false };
+  }
+
+  // Revisa la fila contra el material elegido: unidad y espesor
+  function ajustar(f, p) {
+    f.avisos = []; f.revisar = false; f.grosor = false;
+    if (!p) { f.precio = f.precioProv; return f; }
+    const c = convertir(f.precioProv, f.up, p.unidad);
+    f.precio = c.precio == null ? null : r2(c.precio);
+    if (c.nota) f.avisos.push(c.nota);
+    if (!c.ok) f.revisar = true;
+    const e1 = espesor(f.desc), e2 = espesor(p.nombre);
+    if (e1 != null && e2 != null && Math.abs(e1 - e2) > 0.05) { f.avisos.push('Esta es de ' + e1 + ' mm y tu material es de ' + e2 + ' mm. Márcala solo si ahora usas la de ' + e1 + ' mm.'); f.grosor = true; }
+    if (f.dudoso) f.avisos.push(f.leidos ? 'Revisa el precio: en esta línea leí «' + f.leidos + '» y no me cuadra cantidad × precio = total.' : 'Revisa el precio: puede ser el importe total y no el precio por unidad.');
+    return f;
+  }
+
+  // Una línea suelta, en el formato "cant descripción precio total"
   function linea(line, prices) {
     const t = norm(line);
-    if (!/[a-z]{3}/.test(t) || SKIP.test(t)) return null;
+    if (!/[a-z]{3}/.test(t) || SKIP.test(t) || PERSONA.test(t)) return null;
     const ns = numeros(t), money = ns.filter(n => n.money && n.val > 0);
     let precio = null, cant = null, dudoso = false, primero;
     const lead = t.match(/^\s*(\d{1,4})\s+[a-z]/);
     if (lead) cant = +lead[1];
     if (money.length >= 2) {
       const tot = money[money.length - 1], pu = money[money.length - 2];
-      precio = pu.val; primero = money.length >= 2 ? pu : tot;
+      precio = pu.val; primero = pu;
       if (cant && Math.abs(pu.val * cant - tot.val) > Math.max(0.05, tot.val * 0.02)) {
         const k = tot.val / pu.val;
         if (Math.abs(k - Math.round(k)) < 0.02 && Math.round(k) >= 1) cant = Math.round(k); else dudoso = true;
@@ -97,19 +186,168 @@
     if (lead) desc = desc.replace(/^\s*\d{1,4}\s+/, '');
     desc = desc.replace(/\b(und|unid|unidad|pza|pzas|pieza|piezas|uni)\b\.?/g, ' ').replace(/[|_]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (desc.length < 3) return null;
-    let best = null, score = 0;
-    prices.forEach(p => { const s = puntaje(desc, p); if (s > score) { score = s; best = p; } });
-    return { texto: line.trim(), desc, precio: Math.round(precio * 100) / 100, cant, dudoso, matId: score >= 3 ? best.id : null, score };
+    const m = elegir(desc, prices);
+    return { texto: line.trim(), desc, precioProv: r2(precio), precio: r2(precio), cant, dudoso, up: null, matId: m.p ? m.p.id : null, score: m.score };
+  }
+
+  // Boleta con código entre corchetes: "[06393] RECT LAC 50*100*1.8" y la cantidad y precios en la línea de abajo
+  const CODIGO = /(?:^|[^A-Za-z0-9])[\[(“"'|]?\s*([0-9oODQsS]{4,6})\s*[\])|]\s*(?=[A-Za-zÁÉÍÓÚÑ])/;
+  const esCodigo = l => { const m = String(l).match(CODIGO); return m && (m[1].match(/\d/g) || []).length >= 3 ? m : null; };
+
+  // Variantes de un número leído: "100" pudo ser 1.00 (el lector a veces pierde el punto)
+  function variantes(raw) {
+    const r = raw.replace(/:/g, '.');
+    if (/^\d+\.\d{3}$/.test(r)) return [parseFloat(r), toNum(r)];
+    if (/[.,]/.test(r)) return [toNum(r)];
+    const v = +r;
+    return r.length >= 3 ? [v / 100, v] : r.length === 2 && v % 10 === 0 ? [v, v / 10] : [v];
+  }
+  const cerca = (a, b) => Math.abs(a - b) <= Math.max(0.06, Math.abs(b) * 0.01);
+  const dosDec = v => Math.abs(v * 100 - Math.round(v * 100)) < 0.001;
+
+  function cuadrar(tokens) {
+    let T = tokens.map(variantes);
+    // un número suelto de una cifra al final suele ser una mancha
+    while (T.length > 3 && tokens[T.length - 1].length === 1) T = T.slice(0, -1);
+    const n = T.length;
+    if (!n) return null;
+    // con cantidad 1 el precio es el total; si los dos no coinciden, se avisa
+    const ok = (q, p, t) => ({ cant: q, precio: r2(q === 1 ? t : p), total: t, dudoso: Math.abs(q * p - t) > 0.1 });
+    const uno = T[0].some(q => cerca(q, 1));
+    if (n >= 3) {
+      for (let j = n - 1; j >= 2; j--) for (const q of T[0]) for (const p of T[j - 1]) for (const t of T[j]) if (q > 0 && p > 0 && cerca(q * p, t)) return ok(q, p, t);
+      if (uno) { const t = T[n - 1][0]; return { cant: 1, precio: r2(t), total: t, dudoso: !T[n - 2].some(p => cerca(p, t)) }; }
+      for (const p of T[n - 2]) for (const t of T[n - 1]) { const k = t / p; if (p > 0 && k >= 1.5 && k <= 5000 && Math.abs(k - Math.round(k)) < 0.01) return ok(Math.round(k), p, t); }
+      for (const q of T[0]) for (const t of T[n - 1]) { const p = t / q; if (q > 1 && q <= 5000 && Number.isInteger(q) && dosDec(p) && p > 0.1) return { cant: q, precio: r2(p), total: t, dudoso: true }; }
+      return { cant: T[0][0], precio: T[n - 2][0], total: null, dudoso: true };
+    }
+    if (n === 2) {
+      for (const q of T[0]) for (const t of T[1]) {
+        if (cerca(q, 1) && t > 0) return { cant: 1, precio: t, total: t };
+        const p = t / q; if (q > 1 && q <= 5000 && Number.isInteger(q) && dosDec(p)) return { cant: q, precio: r2(p), total: t };
+      }
+      return { cant: null, precio: T[0][0], total: null, dudoso: true };
+    }
+    return { cant: null, precio: T[0][0], total: null, dudoso: true };
+  }
+
+  function bloque(lines, prices) {
+    const m = esCodigo(lines[0]);
+    let desc = norm(lines[0].slice(m.index + m[0].length)).replace(/\$(?=\d)/g, '5').replace(/[|_—–]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // lo de abajo: cantidad, unidad, precio y total
+    let resto = norm(lines.slice(1).join(' '));
+    const up = unidadProv(resto);
+    if (up) resto = resto.replace(up.txt, ' ');
+    let tokens = (resto.match(/\d[\d.,:]*\d|\d/g) || []);
+    // si abajo no hubo números, quizás todo vino en la misma línea
+    if (tokens.length < 2) {
+      const ns = numeros(desc).filter(x => x.money);
+      if (ns.length) { tokens = tokens.concat(ns.map(x => x.raw)); desc = desc.slice(0, ns[0].i).trim(); }
+    }
+    // basura suelta al final de la línea (letras sueltas que deja una foto con fondo)
+    desc = desc.replace(/(\s+\S{1,2})+\s*$/, '').trim();
+    if (!/[a-z]{3}/.test(desc) || !tokens.length) return null;
+    const c = cuadrar(tokens);
+    if (!c || !(c.precio > 0)) return null;
+    c.leidos = tokens.join(' ');
+    const mm = elegir(desc, prices);
+    const leido = [desc.toUpperCase(), c.cant != null ? 'cant. ' + (+c.cant).toFixed(2) : '', up ? up.txt.toUpperCase() : '', 'precio ' + c.precio.toFixed(2), c.total != null ? 'total ' + c.total.toFixed(2) : ''].filter(Boolean).join(' · ');
+    return { texto: leido, desc, precioProv: r2(c.precio), precio: r2(c.precio), cant: c.cant, total: c.total, dudoso: !!c.dudoso, leidos: c.leidos, up: up && up.u !== 'und' ? up : up, matId: mm.p ? mm.p.id : null, score: mm.score };
+  }
+
+  // Parte la lista: desde el encabezado de la tabla hasta los totales
+  function tramo(text) {
+    const L = String(text || '').split(/\r?\n/);
+    const ini = L.findIndex(l => CABECERA.test(norm(l)));
+    let fin = L.length;
+    if (ini >= 0) { for (let i = ini + 1; i < L.length; i++) if (FIN.test(norm(L[i]))) { fin = i; break; } }
+    return { lineas: ini >= 0 ? L.slice(ini + 1, fin) : L, cabecera: ini >= 0 };
   }
 
   function parse(text, prices) {
-    const filas = String(text || '').split(/\r?\n/).map(l => linea(l, prices || [])).filter(Boolean);
-    const vistos = new Set();
-    filas.forEach(f => { f.usar = !!f.matId && !vistos.has(f.matId); if (f.matId) vistos.add(f.matId); });
+    prices = prices || [];
+    const { lineas } = tramo(text);
+    let filas = [];
+    if (lineas.some(esCodigo)) {
+      let cur = null;
+      const cerrar = () => { if (cur) { const f = bloque(cur, prices); if (f) filas.push(f); } cur = null; };
+      lineas.forEach(l => {
+        const t = norm(l);
+        if (esCodigo(l)) { cerrar(); cur = [l]; }
+        else if (cur) { if (FIN.test(t) || PERSONA.test(t)) cerrar(); else if (cur.length < 4) cur.push(l); }
+      });
+      cerrar();
+    } else {
+      filas = lineas.map(l => linea(l, prices)).filter(Boolean);
+    }
+    filas.forEach(f => ajustar(f, prices.find(p => p.id === f.matId)));
+    // por cada material se marca una sola línea: la más clara
+    const vistos = new Set(), peso = f => (f.dudoso ? 2 : 0) + (f.revisar ? 1 : 0);
+    filas.map((f, i) => [f, i]).filter(([f]) => f.matId && !f.grosor).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1])
+      .forEach(([f]) => { if (!vistos.has(f.matId)) { f.usar = true; vistos.add(f.matId); } });
+    filas.forEach(f => { f.usar = !!f.usar; });
     return filas;
   }
 
-  const api = { parse, norm, toNum };
+  // Texto para "ver todo lo que leí": solo la lista de productos, sin los datos del cliente
+  function textoVisible(text) {
+    const { lineas, cabecera } = tramo(text);
+    return (cabecera ? lineas : String(text || '').split(/\r?\n/))
+      .filter(l => !PERSONA.test(norm(l)) && !/(^|[^\d.,])(\d{8}|\d{11})(?![\d.,])/.test(l))
+      .join('\n').trim();
+  }
+
+  // Fecha de la boleta, si se lee: "28/12/2026" → "2026-12-28"
+  function fecha(text) {
+    const m = String(text || '').match(/\b([0-3]?\d)[\/\-.]([01]?\d)[\/\-.](20\d\d)\b/);
+    if (!m) return null;
+    const d = +m[1], mo = +m[2];
+    if (d < 1 || d > 31 || mo < 1 || mo > 12) return null;
+    return m[3] + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  // ---- Preparar la foto antes de leerla ----
+  // Columnas donde está el papel (la boleta es más clara que el fondo). Devuelve [x0, x1] o null.
+  function recorte(px, w, h) {
+    const paso = Math.max(1, Math.floor(h / 400)), col = new Float32Array(w);
+    let filas = 0;
+    for (let y = 0; y < h; y += paso) {
+      filas++;
+      for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2] > 150) col[x]++; }
+    }
+    let best = [0, -1], a = -1, hueco = 0;
+    const gap = Math.max(2, Math.round(w * 0.02));
+    for (let x = 0; x <= w; x++) {
+      const ok = x < w && col[x] / filas > 0.5;
+      if (ok) { if (a < 0) a = x; hueco = 0; continue; }
+      if (a < 0) continue;
+      hueco++;
+      if (hueco > gap || x === w) { const b = x - hueco + 1; if (b - a > best[1] - best[0]) best = [a, b]; a = -1; hueco = 0; }
+    }
+    if (best[1] - best[0] < w * 0.2) return null;
+    const m = Math.round(w * 0.02);
+    return [Math.max(0, best[0] - m), Math.min(w, best[1] + m)];
+  }
+  // Blanco y negro según la luz de cada zona (aguanta sombras y arrugas)
+  function binarizar(px, w, h) {
+    const g = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2];
+    const W = w + 1, I = new Float64Array(W * (h + 1));
+    for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += g[y * w + x]; I[(y + 1) * W + x + 1] = I[y * W + x + 1] + s; } }
+    const r = Math.max(12, Math.round(w / 40));
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        const media = (I[y1 * W + x1] - I[y0 * W + x1] - I[y1 * W + x0] + I[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+        const v = g[y * w + x] < media - 18 ? 0 : 255, j = (y * w + x) * 4;
+        px[j] = px[j + 1] = px[j + 2] = v; px[j + 3] = 255;
+      }
+    }
+    return px;
+  }
+
+  const api = { parse, norm, toNum, convertir, ajustar, textoVisible, fecha, recorte, binarizar, espesor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCOcr = api;
 })(typeof window !== 'undefined' ? window : globalThis);
