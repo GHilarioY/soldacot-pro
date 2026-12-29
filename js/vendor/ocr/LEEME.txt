@@ -1,0 +1,5 @@
+Lectura de fotos (OCR) que corre en el propio celular:
+- tesseract.min.js y worker.min.js: tesseract.js 7.0.0 (Apache-2.0), https://github.com/naptha/tesseract.js
+- tesseract-core-*-lstm.wasm.js: tesseract.js-core 6.1.2 (Apache-2.0)
+- spa.traineddata.gz: datos de español 4.0.0_best_int de @tesseract.js-data/spa 1.0.0 (Tesseract, Apache-2.0)
+Solo se descargan cuando el usuario lee una cotización.

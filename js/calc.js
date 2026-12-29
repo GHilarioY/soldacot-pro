@@ -3,6 +3,47 @@
   'use strict';
 
   const ceil = Math.ceil;
+  const BARRA = 6, DISCO = 0.003; // barra comercial de 6 m · lo que se come cada corte de disco
+
+  // Lista de cortes: reparte las piezas en barras de 6 m (las más largas primero).
+  // Una pieza de más de 6 m se arma con barras enteras y un tramo soldado.
+  function cortar(piezas) {
+    const r3 = x => Math.round(x * 1000) / 1000;
+    const enteras = [], tramos = [];
+    piezas.forEach(p => {
+      let l = r3(p.largo);
+      while (l > BARRA + 1e-6) { enteras.push({ largo: BARRA, uso: p.uso + ' (barra entera para empalmar)' }); l = r3(l - BARRA); }
+      if (l > 0.005) tramos.push({ largo: l, uso: p.uso });
+    });
+    tramos.sort((a, b) => b.largo - a.largo);
+    const barras = enteras.map(e => ({ cortes: [e], sobra: 0 }));
+    const nuevas = [];
+    tramos.forEach(t => {
+      let b = nuevas.find(x => x.sobra + 1e-6 >= t.largo);
+      if (!b) { b = { cortes: [], sobra: BARRA }; nuevas.push(b); }
+      b.cortes.push(t); b.sobra = r3(b.sobra - t.largo); b.sobra = r3(Math.max(0, b.sobra - Math.min(DISCO, b.sobra)));
+    });
+    const todas = barras.concat(nuevas);
+    const pat = new Map();
+    todas.forEach(b => {
+      const key = b.cortes.map(c => c.largo.toFixed(3)).join('+');
+      if (!pat.has(key)) pat.set(key, { cant: 0, cortes: b.cortes.map(c => ({ ...c })), sobra: b.sobra });
+      pat.get(key).cant++;
+    });
+    const usado = piezas.reduce((t, p) => t + p.largo, 0);
+    return {
+      nBarras: todas.length,
+      patrones: [...pat.values()],
+      aprov: todas.length ? usado / (todas.length * BARRA) : 0,
+      retazos: todas.map(b => b.sobra).filter(x => x >= 0.3).sort((a, b) => b - a)
+    };
+  }
+  // Agrupa piezas iguales para mostrarlas: [{ largo, cant, uso }]
+  function agrupar(piezas) {
+    const m = new Map();
+    piezas.forEach(p => { const k = p.uso + '|' + p.largo.toFixed(3); if (!m.has(k)) m.set(k, { largo: p.largo, cant: 0, uso: p.uso }); m.get(k).cant++; });
+    return [...m.values()].sort((a, b) => b.largo - a.largo);
+  }
 
   // R: { id: valor }  ·  M: { id: { nombre, unidad, kgm, perim, precio (o null), origen } }
   function calcular(q, R, M) {
@@ -20,15 +61,24 @@
 
     const nCorreas = (ceil(faldon / R.sepCorreas) + 1) * aguas;
     const mCorreas = nCorreas * largoT;
-    const bC = ceil(mCorreas * merma / 6);
     const nVigas = ceil(L / R.sepVigas) + 1;
     const mVigas = nVigas * faldon * aguas + (aguas === 2 ? nVigas * A : 0);
-    const bV = ceil(mVigas * merma / 6);
     const nPostes = q.soporte === 'postes' ? +q.postes : 0;
     // Postes: a dos aguas todos van a la altura baja; a una agua la mitad sube lo que cae el techo.
     const altBaja = +R.altPoste || 0, subida = aguas === 1 ? (A + 2 * v) * p : 0;
     const mPostes = aguas === 1 ? Math.ceil(nPostes / 2) * altBaja + Math.floor(nPostes / 2) * (altBaja + subida) : nPostes * altBaja;
-    const bP = ceil(mPostes / 6);
+
+    // Piezas por perfil → barras de 6 m. Se compra lo que pide el corte o, si es más, lo que pide la merma.
+    const rep = (n, largo, uso) => Array.from({ length: n }, () => ({ largo, uso }));
+    const pzC = rep(nCorreas, largoT, 'Correa');
+    const pzV = rep(nVigas * aguas, faldon, aguas === 2 ? 'Viga de faldón (tijeral)' : 'Viga').concat(aguas === 2 ? rep(nVigas, A, 'Tirante del tijeral') : []);
+    const pzP = aguas === 1 ? rep(Math.ceil(nPostes / 2), altBaja, 'Poste lado bajo').concat(rep(Math.floor(nPostes / 2), altBaja + subida, 'Poste lado alto')) : rep(nPostes, altBaja, 'Poste');
+    const perfiles = [['tubo21', pzC, true], ['t4080', pzV, true], ['t50100', pzP, false]].map(([id, pz, conMerma]) => {
+      const c = cortar(pz), m = pz.reduce((t, p) => t + p.largo, 0);
+      const compra = pz.length ? Math.max(c.nBarras, conMerma ? ceil(m * merma / BARRA) : 0) : 0;
+      return { id, piezas: agrupar(pz), metros: m, ...c, compra, reserva: compra - c.nBarras };
+    });
+    const bC = perfiles[0].compra, bV = perfiles[1].compra, bP = perfiles[2].compra;
     const apoyos = q.soporte === 'columnas' ? nVigas * 2 : 0;
 
     const mC = M.tubo21 || {}, mV = M.t4080 || {}, mP = M.t50100 || {};
@@ -106,11 +156,18 @@
     const subtotal = conocido * margenF;
     const igv = q.factura ? subtotal * (R.igv || 0) / 100 : 0;
     const total = subtotal + igv;
+    // Lo que le queda al maestro: su mano de obra, el plantado y el margen. Lo demás se va en material, ayudante, traslado e IGV.
+    const margenS = subtotal - conocido;
+    const queda = mano + plantado + margenS;
+    const adelantoP = R.adelanto == null ? 50 : +R.adelanto;
+    const adelanto = total * adelantoP / 100, saldo = total - adelanto;
+    const cortes = perfiles.filter(p => p.piezas.length).map(p => ({ ...p, nombre: (M[p.id] || {}).nombre || p.id }));
 
     return {
       aguas, faldon, largoT, areaPlanta, areaCub, planchas, nCorreas, mCorreas, bC, nVigas, bV, nPostes, bP, apoyos,
       kgC, kgV, kgP, kg, areaMetal, quarts, galEsm, thinner, porPlancha, auto, cientos, pernos, sold, discos, cumbM, canalM,
       fP, fD, mano, plantado, mPostes, dias, ayud, traslado, lines, materiales, conocido, pendientes, margenF, subtotal, igv, total,
+      margenS, queda, adelantoP, adelanto, saldo, cortes,
       porM2: areaPlanta > 0 ? subtotal / areaPlanta : 0
     };
   }
@@ -131,7 +188,7 @@
     return out;
   }
 
-  const api = { calcular, partidas };
+  const api = { calcular, partidas, cortar };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

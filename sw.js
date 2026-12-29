@@ -1,6 +1,6 @@
 /* SoldaCot Pro · funciona sin señal: guarda una copia de la app la primera vez que se abre. */
-const CACHE = 'soldacot-v3';
-const CORE = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/calc.js', 'js/db.js', 'js/view3d.js', 'js/pdf.js', 'js/app.js',
+const CACHE = 'soldacot-v4';
+const CORE = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/calc.js', 'js/db.js', 'js/view3d.js', 'js/pdf.js', 'js/ocrparse.js', 'js/app.js',
   'js/vendor/three.min.js', 'js/vendor/jspdf.umd.min.js', 'manifest.webmanifest', 'img/icon.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

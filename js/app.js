@@ -1,7 +1,7 @@
-/* SoldaCot Pro · aplicación. Pantallas: inicio, cotizar (4 pasos), cotización (materiales, 3D, proforma, obra), trabajos, precios, ajustes. */
+/* SoldaCot Pro · aplicación. Pantallas: inicio, cotizar (4 pasos), cotización (materiales, cortes, 3D, proforma, obra), trabajos, precios (con lectura de fotos de cotizaciones), ajustes. */
 (function () {
   'use strict';
-  const D = window.SCData, DB = window.SCDB, CALC = window.SCCalc;
+  const D = window.SCData, DB = window.SCDB, CALC = window.SCCalc, OCRP = window.SCOcr;
   const $app = document.getElementById('app');
 
   // ---------- utilidades ----------
@@ -75,11 +75,11 @@
     const p = await DB.photo(id); if (!p) return null;
     const u = URL.createObjectURL(p.blob); urls.set(id, u); return u;
   }
-  function resize(file) {
+  function resize(file, maxSide) {
     return new Promise((res, rej) => {
       const img = new Image(), u = URL.createObjectURL(file);
       img.onload = () => {
-        const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+        const max = maxSide || 1600, k = Math.min(1, max / Math.max(img.width, img.height));
         const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
         URL.revokeObjectURL(u);
@@ -118,7 +118,8 @@
   // ---------- estado de pantallas ----------
   let W = null;          // borrador del asistente
   let tab = 'mat';       // pestaña de la cotización
-  let viewer = null, v3opt = { luz: 'dia', auto: true };
+  let viewer = null, v3opt = { luz: 'dia', auto: true, cotas: true };
+  let OCR = null;        // lectura de la foto de una cotización de proveedor
   let filtro = { cat: 'Todos', q: '', open: null, estado: 'todas', buscar: '' };
   function closeViewer() { if (viewer) { try { viewer.dispose(); } catch (e) { /* nada */ } viewer = null; } }
 
@@ -179,8 +180,14 @@
     }
     return '<div class="top"><button class="back" data-act="wizBack" aria-label="Atrás">' + svg(ICON.back) + '</button><div class="grow"><div class="sub">Paso ' + s + ' de 4' + (W.id ? ' · editando ' + esc(W.q.codigo) : '') + '</div><h1>' + stepNames[s - 1] + '</h1></div></div>' +
       '<div class="bars">' + [1, 2, 3, 4].map(i => '<i class="' + (i <= s ? 'on' : '') + '"></i>').join('') + '</div>' + body +
-      '<div class="foot"><div class="in">' + (s > 1 ? '<button class="btn" data-act="wizPrev">Atrás</button>' : '<button class="btn" data-act="wizCancel">Cancelar</button>') +
+      '<div class="footsp"></div><div class="foot"><div class="livebar" id="livebar">' + liveBar(c) + '</div><div class="in">' + (s > 1 ? '<button class="btn" data-act="wizPrev">Atrás</button>' : '<button class="btn" data-act="wizCancel">Cancelar</button>') +
       '<button class="btn primary" data-act="' + (s < 4 ? 'wizNext' : 'wizSave') + '">' + (s < 4 ? 'Siguiente' : (W.id ? 'Guardar cambios' : 'Calcular y guardar')) + '</button></div></div>';
+  }
+  // Barra fija del asistente: cuánto cobra y cuánto le queda mientras llena los datos
+  function liveBar(c) {
+    return '<div><span class="lb">Cobras</span><b class="money">' + money(c.total) + '</b></div>' +
+      '<div><span class="lb">Te queda</span><b class="money ok">' + money(c.queda) + '</b></div>' +
+      '<div class="lbn">' + (c.pendientes.length ? 'Faltan ' + c.pendientes.length + (c.pendientes.length === 1 ? ' precio' : ' precios') : 'Tu mano de obra' + (c.plantado ? ' y plantado' : '') + (c.margenS > 0.005 ? ' y margen' : '')) + '</div>';
   }
   function live(c) {
     return 'Planta ' + c.areaPlanta.toFixed(1) + ' m² · cobertura ' + c.areaCub.toFixed(1) + ' m² · ' + c.planchas + ' planchas · ' + Math.round(c.kg) + ' kg de fierro';
@@ -211,7 +218,7 @@
     const q = S.quotes.find(x => x.id === id);
     if (!q) return top('No encontrada', '', '#/') + '<div class="card empty">Esta cotización ya no existe.</div>' + nav('home');
     const c = calc(q);
-    const tabs = [['mat', 'Materiales'], ['3d', 'Vista 3D'], ['pro', 'Proforma'], ['obra', 'Obra']];
+    const tabs = [['mat', 'Material'], ['cortes', 'Cortes'], ['3d', '3D'], ['pro', 'Proforma'], ['obra', 'Obra']];
     let body = '';
     if (tab === 'mat') {
       const grupos = [...new Set(c.lines.map(l => l.grupo))];
@@ -225,14 +232,16 @@
             '<div class="rt">' + (l.costo == null ? '<span class="miss">Falta precio</span>' : '<span class="money">' + money(l.costo) + '</span>') + (l.tipo === 'material' && l.precio != null ? '<span class="small muted">' + money(l.precio) + ' / ' + esc(l.unidad) + '</span>' : '') + '</div></a>';
         }).join('')).join('') + '</div>' +
         '<p class="muted small">Toca un material para ver o cambiar su precio, o una regla para ajustarla. Peso total de fierro: ' + Math.round(c.kg) + ' kg.</p>';
+    } else if (tab === 'cortes') {
+      body = cortesView(q, c);
     } else if (tab === '3d') {
       const cols = [['galv', '#b9c1c8', 'Galvanizado'], ['rojo', '#9b3a2e', 'Rojo'], ['azul', '#2e5784', 'Azul'], ['verde', '#3d6a4c', 'Verde']];
       body = '<div class="v3"><canvas id="v3c" aria-label="Vista 3D del techo"></canvas><span class="hint">Arrastra para girar · pellizca para acercar</span></div>' +
         '<div id="nogl"></div>' +
         '<div class="between" style="margin:10px 0"><span class="lbl" style="margin:0">Color de la calamina</span><div class="row">' + cols.map(x => '<button class="swatch' + (q.color === x[0] ? ' on' : '') + '" style="background:' + x[1] + '" data-act="color" data-v="' + x[0] + '" aria-label="' + x[2] + '" aria-pressed="' + (q.color === x[0]) + '"></button>').join('') + '</div></div>' +
         '<div class="chips"><button class="pill" data-act="view" data-v="34">3/4</button><button class="pill" data-act="view" data-v="front">Frente</button><button class="pill" data-act="view" data-v="side">Lateral</button>' +
-        '<button class="pill' + (v3opt.luz === 'tarde' ? ' on' : '') + '" data-act="luz">Luz de tarde</button><button class="pill' + (v3opt.auto ? ' on' : '') + '" data-act="auto">Girar solo</button></div>' +
-        '<p class="muted small">La vista usa las mismas medidas del cálculo. En la proforma va una imagen fija de 3/4.</p>';
+        '<button class="pill' + (v3opt.cotas ? ' on' : '') + '" data-act="cotas">Medidas</button><button class="pill' + (v3opt.luz === 'tarde' ? ' on' : '') + '" data-act="luz">Luz de tarde</button><button class="pill' + (v3opt.auto ? ' on' : '') + '" data-act="auto">Girar solo</button></div>' +
+        '<p class="muted small">La vista usa las mismas medidas del cálculo. En la proforma va una imagen fija de 3/4' + (v3opt.cotas ? ' con las medidas.' : ' sin medidas.') + '</p>';
     } else if (tab === 'pro') {
       const parts = CALC.partidas(c);
       body = (c.pendientes.length ? '<div class="warn">Faltan ' + c.pendientes.length + ' precios (' + esc(c.pendientes.map(l => l.nombre).join(', ')) + '). El PDF saldrá marcado como referencial.</div>' : '') +
@@ -240,7 +249,10 @@
         parts.map(p => '<div class="between" style="padding:9px 0;border-bottom:1px solid var(--line)"><span>' + esc(p.n) + (p.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(p.monto) + '</span></div>').join('') +
         (q.factura ? '<div class="between" style="padding-top:9px"><span class="muted">Subtotal</span><span class="money">' + money(c.subtotal) + '</span></div><div class="between" style="padding-top:4px"><span class="muted">IGV ' + S.R.igv + '%</span><span class="money">' + money(c.igv) + '</span></div>' : '') +
         '<div class="between" style="padding-top:10px"><b>' + (q.factura ? 'Total' : 'Total sin IGV') + '</b><span class="big">' + money(c.total) + '</span></div>' +
-        (S.R.margen ? '<div class="small muted" style="margin-top:4px">Incluye tu margen de ' + S.R.margen + '%.</div>' : '<div class="small muted" style="margin-top:4px">Sin margen de ganancia: puedes fijarlo en Ajustes.</div>') + '</div>' +
+        '<div class="between" style="padding-top:8px"><span>Adelanto al empezar (' + fmtP(c.adelantoP) + '%)</span><span class="money">' + money(c.adelanto) + '</span></div>' +
+        '<div class="between" style="padding-top:4px"><span>Saldo al entregar</span><span class="money">' + money(c.saldo) + '</span></div>' +
+        (S.R.margen ? '<div class="small muted" style="margin-top:6px">Incluye tu margen de ' + S.R.margen + '%.</div>' : '<div class="small muted" style="margin-top:6px">Sin margen de ganancia: tu ganancia es tu mano de obra. Puedes fijar un margen en Ajustes.</div>') + '</div>' +
+        ganancia(q, c) +
         '<div class="card"><label class="row" style="justify-content:space-between;cursor:pointer"><span><b>Con factura</b><br><span class="small muted">Suma IGV de ' + S.R.igv + '%</span></span><input type="checkbox" data-qf="factura" ' + (q.factura ? 'checked' : '') + ' style="width:24px;height:24px"></label></div>' +
         '<label class="field"><span>Notas para el cliente</span><textarea class="input" data-qf="notas" placeholder="Forma de pago, plazo de entrega, garantía…">' + esc(q.notas) + '</textarea></label>' +
         '<div class="btns" style="margin-bottom:10px"><button class="btn primary" data-act="pdf">Descargar PDF</button>' + (canShareFiles() ? '<button class="btn" data-act="sharePdf">Compartir PDF</button>' : '') + '</div>' +
@@ -262,17 +274,61 @@
     const ref = 86;
     return '<div class="card"><div class="between"><span class="muted">' + (c.pendientes.length ? 'Total con los precios que ya tienes' : 'Total') + (q.factura ? '' : ' (sin IGV)') + '</span></div>' +
       '<div class="big" style="margin:2px 0 6px">' + money(c.total) + '</div>' +
+      '<div class="between queda"><span>Te queda <span class="small muted">(mano de obra' + (c.plantado ? ', plantado' : '') + (c.margenS > 0.005 ? ', margen' : '') + ')</span></span><b class="money ok">' + money(c.queda) + '</b></div>' +
       '<div class="small muted">' + TIPO[q.tipo] + ' · ' + c.areaPlanta.toFixed(1) + ' m² de planta · ' + c.areaCub.toFixed(1) + ' m² de cobertura · ' + money(c.porM2) + ' por m²</div>' +
       (c.pendientes.length ? '<div class="warn" style="margin:10px 0 0">Faltan ' + c.pendientes.length + ' precios. Al registrarlos en Precios, el total se completa solo.</div>' : '') +
       '<div class="small muted" style="margin-top:8px">Para comparar: el alero con canaleta de 18 m² se cobró S/ 1,550, unos S/ ' + ref + ' por m².</div></div>';
   }
+  const fmtP = x => (Math.round(x * 10) / 10).toString();
+  const fm = x => (+x).toFixed(2) + ' m';
+  // Cuánto se va y cuánto le queda (solo para el maestro, no sale en la proforma)
+  function ganancia(q, c) {
+    const row = (l, v, cls, sub) => '<div class="between" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>' + l + (sub ? '<br><span class="small muted">' + sub + '</span>' : '') + '</span><span class="money' + (cls ? ' ' + cls : '') + '">' + v + '</span></div>';
+    const sub = ['mano de obra ' + money(c.mano)].concat(c.plantado ? ['plantado ' + money(c.plantado)] : []).concat(c.margenS > 0.005 ? ['margen ' + money(c.margenS)] : []).join(' + ');
+    return '<div class="card"><div class="lbl" style="margin-top:0">Cuánto se va y cuánto te queda</div>' +
+      row('Cobras', money(c.total)) +
+      row('Material', '− ' + money(c.materiales), 'neg', c.pendientes.some(l => l.tipo === 'material') ? 'Sin contar los materiales que no tienen precio' : '') +
+      row('Ayudante', '− ' + money(c.ayud), 'neg', c.dias + (c.dias === 1 ? ' día' : ' días')) +
+      (c.traslado ? row('Traslado', '− ' + money(c.traslado), 'neg') : '') +
+      (q.factura ? row('IGV', '− ' + money(c.igv), 'neg', 'Se paga a SUNAT') : '') +
+      '<div class="between" style="padding-top:10px"><b>Te queda</b><span class="big ok">' + money(c.queda) + '</span></div>' +
+      '<div class="small muted" style="margin-top:4px">' + esc(sub) + '. Esto es solo para ti: no sale en la proforma.</div></div>';
+  }
+  // Lista de cortes pieza por pieza, barra por barra
+  function cortesView(q, c) {
+    if (!c.cortes.length) return '<div class="card empty">No hay tubos que cortar en esta cotización.</div>';
+    const tot = c.cortes.reduce((t, p) => t + p.compra, 0);
+    return '<div class="info">Medidas teóricas sacadas del cálculo. Mide en la obra antes de cortar: cada corte de disco se come unos 3 mm.</div>' +
+      c.cortes.map(p => '<div class="card">' +
+        '<div class="between"><b>' + esc(p.nombre) + '</b><span class="chip blu">' + p.compra + (p.compra === 1 ? ' barra' : ' barras') + ' de 6 m</span></div>' +
+        '<div class="lbl">Piezas</div>' + p.piezas.map(z => '<div class="cut"><span class="n">' + z.cant + '</span><span class="l">' + fm(z.largo) + '</span><span class="u">' + esc(z.uso) +
+          (z.largo > 6 ? ' · ' + Math.floor(z.largo / 6 + 1e-9) + (Math.floor(z.largo / 6 + 1e-9) === 1 ? ' barra entera' : ' barras enteras') + ' + ' + fm(z.largo - 6 * Math.floor(z.largo / 6 + 1e-9)) + ' soldado' : '') + '</span></div>').join('') +
+        '<div class="lbl">Corta en este orden</div>' + p.patrones.map(t => '<div class="cut"><span class="n">' + t.cant + '</span><span class="l">' + (t.cant === 1 ? 'barra' : 'barras') + '</span><span class="u">' +
+          (t.cortes.length === 1 && t.cortes[0].largo >= 6 - 1e-6 ? 'entera, sin cortar' : t.cortes.map(x => fm(x.largo)).join(' + ') + (t.sobra >= 0.005 ? ' · sobra ' + fm(t.sobra) : '')) + '</span></div>').join('') +
+        '<p class="small muted" style="margin-top:8px">Aprovechas ' + Math.round(p.aprov * 100) + '% del tubo.' +
+          (p.retazos.length ? ' Te quedan ' + p.retazos.length + (p.retazos.length === 1 ? ' pedazo' : ' pedazos') + ' de más de 30 cm (el mayor de ' + fm(p.retazos[0]) + ') para refuerzos o tapas.' : '') +
+          (p.reserva > 0 ? ' Se compra' + (p.reserva === 1 ? ' 1 barra' : 'n ' + p.reserva + ' barras') + ' de reserva por la merma de ' + S.R.merma + '%.' : '') + '</p></div>').join('') +
+      '<p class="muted small">En total: ' + tot + ' barras de 6 m. Con estas barras se calcula el material de la cotización.</p>' +
+      '<div class="btns"><button class="btn" data-act="copyCortes">Copiar lista</button><button class="btn primary" data-act="waCortes">Enviar por WhatsApp</button></div>';
+  }
+  function cortesTxt(q, c) {
+    let t = 'Lista de cortes ' + q.codigo + (q.cliente ? ' · ' + q.cliente : '') + '\n' + TIPO[q.tipo] + ' ' + (+q.largo).toFixed(2) + ' × ' + (+q.ancho).toFixed(2) + ' m\n';
+    c.cortes.forEach(p => {
+      t += '\n*' + p.nombre + '*: ' + p.compra + ' barras de 6 m\n';
+      p.piezas.forEach(z => { t += '  ' + z.cant + ' × ' + fm(z.largo) + ' ' + z.uso.toLowerCase() + '\n'; });
+      t += ' Corta así:\n';
+      p.patrones.forEach(x => { t += '  ' + x.cant + (x.cant === 1 ? ' barra: ' : ' barras: ') + (x.cortes.length === 1 && x.cortes[0].largo >= 6 - 1e-6 ? 'entera' : x.cortes.map(y => fm(y.largo)).join(' + ') + (x.sobra >= 0.005 ? ' (sobra ' + fm(x.sobra) + ')' : '')) + '\n'; });
+    });
+    return t + '\nMedidas teóricas: medir en obra antes de cortar.';
+  }
+  const v3data = q => ({ ...q, sepCorreas: S.R.sepCorreas, sepVigas: S.R.sepVigas, alto: q.soporte === 'postes' ? S.R.altPoste : null, cotas: v3opt.cotas });
   function mount3d(q) {
     closeViewer();
     const el = document.getElementById('v3c'); if (!el) return;
     try { viewer = new window.SCViewer(el); }
     catch (e) { document.getElementById('nogl').innerHTML = '<div class="warn">Este celular no pudo abrir la vista 3D. El cálculo y la proforma funcionan igual.</div>'; el.parentNode.style.display = 'none'; return; }
     viewer.autoRot = v3opt.auto; viewer.setLight(v3opt.luz);
-    viewer.build({ ...q, sepCorreas: S.R.sepCorreas, sepVigas: S.R.sepVigas });
+    viewer.build(v3data(q));
   }
   function canShareFiles() {
     try { return !!(navigator.canShare && navigator.canShare({ files: [new File([''], 'a.pdf', { type: 'application/pdf' })] })); } catch (e) { return false; }
@@ -283,7 +339,7 @@
     cv.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:520px';
     document.body.appendChild(cv);
     let url = null;
-    try { const v = new window.SCViewer(cv); v.autoRot = false; v.build({ ...q, sepCorreas: S.R.sepCorreas, sepVigas: S.R.sepVigas }); url = v.snapshot(); v.dispose(); } catch (e) { url = null; }
+    try { const v = new window.SCViewer(cv); v.autoRot = false; v.build(v3data(q)); url = v.snapshot(); v.dispose(); } catch (e) { url = null; }
     cv.remove();
     return url;
   }
@@ -297,7 +353,7 @@
     const phone = d.length === 9 && d[0] === '9' ? '51' + d : (d.length >= 11 ? d : '');
     const txt = 'Hola' + (q.cliente ? ' ' + q.cliente : '') + ', le envío la proforma ' + q.codigo + ' de ' + (S.empresa.nombre || 'nuestro taller') + ':\n\n' +
       window.SCPdf.descripcion(q, c) + '\n\n' + (q.factura ? 'Total con IGV: ' : 'Total: ') + money(c.total) + (q.factura ? '' : ' (sin IGV)') +
-      (c.pendientes.length ? '\n(Monto referencial: hay precios por confirmar.)' : '') + '\nVálida por ' + (S.R.validez || 15) + ' días.' + (q.notas ? '\n\n' + q.notas : '');
+      (c.pendientes.length ? '\n(Monto referencial: hay precios por confirmar.)' : '') + '\nAdelanto al empezar (' + fmtP(c.adelantoP) + '%): ' + money(c.adelanto) + '. Saldo al entregar: ' + money(c.saldo) + '.' + '\nVálida por ' + (S.R.validez || 15) + ' días.' + (q.notas ? '\n\n' + q.notas : '');
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
   }
 
@@ -326,6 +382,8 @@
     const term = f.q.toLowerCase();
     const list = S.prices.filter(p => (f.cat === 'Todos' || (f.cat === 'Faltan' ? !latest(p) : p.cat === f.cat)) && (!term || p.nombre.toLowerCase().includes(term)));
     return top('Precios', 'Cada precio nuevo se suma al historial') +
+      '<label class="card ocrbtn"><div class="grow"><b>Leer cotización de proveedor</b><div class="small muted">Toma o elige una foto. Te muestro los precios que leo y tú confirmas antes de guardar.</div></div>' +
+      '<span class="btn sm primary" aria-hidden="true">Foto</span><input type="file" accept="image/*" data-act-file="ocr" class="sr" aria-label="Foto de la cotización del proveedor"></label>' +
       '<input class="input" data-filter="q" value="' + esc(f.q) + '" placeholder="Buscar material" style="margin-bottom:10px" aria-label="Buscar material">' +
       '<div class="chips">' + cats.map(c => '<button class="pill' + (f.cat === c ? ' on' : '') + '" data-act="cat" data-v="' + esc(c) + '">' + esc(c) + (c === 'Faltan' ? ' (' + pendPrices() + ')' : '') + '</button>').join('') + '</div>' +
       '<div class="card tight list">' + (list.length ? list.map(priceRow).join('') : '<div class="empty">Nada con ese filtro.</div>') + '</div>' +
@@ -343,11 +401,92 @@
       '<div style="margin-top:6px">' + chip(l ? (l.estado || 'propio') : 'falta') + (hist.length > 1 ? ' <span class="chip">' + hist.length + ' precios</span>' : '') + '</div></div>' +
       '<div class="rt">' + (l ? '<span class="money">' + money(l.precio) + '</span>' : '<span class="miss">Falta</span>') + '</div></div>' +
       (open ? '<div style="padding:0 14px 14px">' + (p.nota ? '<div class="info">' + esc(p.nota) + '</div>' : '') +
-        (hist.length ? '<div class="hist" style="margin-bottom:10px">' + hist.map(h => '<div class="h1"><span>' + fdate(h.fecha) + ' · ' + esc(h.proveedor || 'sin proveedor') + ' ' + chip(h.estado || 'propio') + '</span><span class="row"><b class="money">' + money(h.precio) + '</b><button class="x" data-act="delHist" data-id="' + p.id + '" data-i="' + p.hist.indexOf(h) + '" aria-label="Borrar este precio">×</button></span></div>').join('') + '</div>' : '') +
+        (hist.length ? '<div class="hist" style="margin-bottom:10px">' + hist.map(h => '<div class="h1"><span>' + fdate(h.fecha) + ' · ' + esc(h.proveedor || 'sin proveedor') + ' ' + chip(h.estado || 'propio') + (h.foto ? ' <button class="linkb" data-act="verFoto" data-id="' + esc(h.foto) + '">ver foto</button>' : '') + '</span><span class="row"><b class="money">' + money(h.precio) + '</b><button class="x" data-act="delHist" data-id="' + p.id + '" data-i="' + p.hist.indexOf(h) + '" aria-label="Borrar este precio">×</button></span></div>').join('') + '</div>' : '') +
         '<div class="grid2"><label class="field"><span>Precio nuevo (S/)</span><input class="input" id="np-p" inputmode="decimal" placeholder="0.00"></label><label class="field"><span>Fecha</span><input class="input" id="np-f" type="date" value="' + today() + '"></label></div>' +
         '<label class="field"><span>Proveedor y sede</span><input class="input" id="np-v" placeholder="Ej.: Texas City La Merced"></label>' +
         '<button class="btn primary block" data-act="addPrice" data-id="' + p.id + '">Guardar precio</button>' +
         (p.custom ? '<button class="btn block danger" style="margin-top:8px" data-act="delMat" data-id="' + p.id + '">Quitar material</button>' : '') + '</div>' : '');
+  }
+
+  // ---------- LEER COTIZACIÓN DE PROVEEDOR ----------
+  const OCR_BASE = 'js/vendor/ocr/';
+  function loadScript(src) {
+    return new Promise((res, rej) => { if (window.Tesseract) return res(); const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => rej(new Error('script')); document.head.appendChild(e); });
+  }
+  async function leerFoto(file) {
+    OCR = { fase: 'leyendo', pct: 0, msg: 'Preparando la foto…', proveedor: '', fecha: today(), filas: [] };
+    if (location.hash !== '#/leer') location.hash = '#/leer'; else render();
+    try {
+      const blob = await resize(file, 2000);
+      OCR.foto = blob; OCR.fotoURL = URL.createObjectURL(blob); OCR.msg = 'Abriendo el lector (la primera vez descarga unos 6 MB)…'; paintOcr();
+      await loadScript(OCR_BASE + 'tesseract.min.js');
+      const base = new URL(OCR_BASE, location.href).href;
+      const worker = await window.Tesseract.createWorker('spa', 1, {
+        workerPath: base + 'worker.min.js', corePath: base, langPath: base, gzip: true,
+        logger: m => { if (OCR && m.status === 'recognizing text') { OCR.pct = m.progress; OCR.msg = 'Leyendo la foto…'; paintOcr(); } }
+      });
+      const { data } = await worker.recognize(blob);
+      await worker.terminate();
+      if (!OCR || OCR.fase !== 'leyendo') return;
+      OCR.texto = data.text || '';
+      OCR.filas = OCRP.parse(OCR.texto, S.prices);
+      OCR.fase = 'revisar';
+    } catch (err) {
+      console.error(err);
+      if (!OCR) return;
+      OCR.fase = 'error';
+    }
+    if (location.hash === '#/leer') render();
+  }
+  function paintOcr() {
+    const el = document.getElementById('ocrprog'); if (!el || !OCR) return;
+    el.querySelector('i').style.width = Math.round((OCR.pct || 0) * 100) + '%';
+    el.querySelector('span').textContent = OCR.msg + (OCR.pct ? ' ' + Math.round(OCR.pct * 100) + '%' : '');
+  }
+  function leerView() {
+    if (!OCR) { location.hash = '#/precios'; return ''; }
+    const foto = OCR.fotoURL ? '<img class="ocrimg" src="' + OCR.fotoURL + '" alt="Foto de la cotización">' : '';
+    let body;
+    if (OCR.fase === 'leyendo') {
+      body = foto + '<div class="card" id="ocrprog"><div class="prog"><i style="width:' + Math.round((OCR.pct || 0) * 100) + '%"></i></div><span class="small muted">' + esc(OCR.msg) + '</span></div>' +
+        '<p class="muted small">La foto se lee en este celular, no se envía a ningún lado.</p>';
+    } else if (OCR.fase === 'error') {
+      body = foto + '<div class="warn">No pude leer la foto. Revisa que tengas internet la primera vez, o vuelve a intentarlo.</div>' +
+        '<label class="btn block primary">Probar con otra foto<input type="file" accept="image/*" data-act-file="ocr" class="sr"></label>';
+    } else {
+      const opts = sel => '<option value="">No guardar esta línea</option>' + S.prices.map(p => '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.nombre) + '</option>').join('');
+      const n = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0).length;
+      body = '<div class="info">Revisa cada línea: el material, el precio y que sea el precio por la unidad que dice. Solo se guardan las líneas marcadas.</div>' +
+        '<div class="card"><label class="field"><span>Proveedor y sede</span><input class="input" data-ocrf="proveedor" value="' + esc(OCR.proveedor) + '" placeholder="Ej.: Texas City La Merced"></label>' +
+        '<label class="field" style="margin-bottom:0"><span>Fecha de la cotización</span><input class="input" type="date" data-ocrf="fecha" value="' + esc(OCR.fecha) + '"></label></div>' +
+        (OCR.filas.length ? OCR.filas.map((f, i) => {
+          const m = S.M[f.matId], ahora = m && m.precio != null ? money(m.precio) : null;
+          return '<div class="card ocrrow' + (f.usar ? ' on' : '') + '"><label class="row" style="gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-ocr="' + i + ':usar"' + (f.usar ? ' checked' : '') + ' style="width:22px;height:22px;margin-top:2px">' +
+            '<span class="grow"><span class="small muted">Leí: “' + esc(f.texto) + '”</span>' + (f.dudoso ? '<br><span class="miss small">Revisa el precio: puede ser el importe total y no el precio por unidad.</span>' : '') + '</span></label>' +
+            '<label class="field" style="margin:10px 0 8px"><span>Material</span><select class="input" data-ocr="' + i + ':matId">' + opts(f.matId) + '</select></label>' +
+            '<div class="grid2"><label class="field" style="margin:0"><span>Precio (S/)' + (m ? ' por ' + esc(m.unidad) : '') + '</span><input class="input" inputmode="decimal" data-ocr="' + i + ':precio" value="' + (f.precio == null ? '' : f.precio) + '"></label>' +
+            '<div class="small muted" style="align-self:end;padding-bottom:10px">' + (ahora ? 'Ahora: ' + ahora : (m ? 'Sin precio aún' : '')) + '</div></div></div>';
+        }).join('') : '<div class="warn">No encontré precios en la foto. Prueba con una foto más cerca, derecha y con buena luz, o anota los precios en cada material.</div>') +
+        '<details class="card"><summary class="small" style="cursor:pointer">Ver todo el texto que leí</summary><pre class="ocrtxt">' + esc(OCR.texto || '') + '</pre></details>' +
+        foto +
+        '<div class="footsp"></div><div class="foot"><div class="in"><button class="btn" data-act="ocrCancel">Cancelar</button><button class="btn primary" data-act="ocrSave"' + (n ? '' : ' disabled') + '>Guardar ' + n + (n === 1 ? ' precio' : ' precios') + '</button></div></div>';
+    }
+    return top('Leer cotización', 'Foto de la cotización de tu proveedor', '#/precios') + body + (OCR.fase === 'revisar' ? '' : nav('prices'));
+  }
+  async function guardarOcr() {
+    const filas = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0);
+    if (!filas.length) { toast('Marca al menos una línea con material y precio'); return; }
+    const fotoId = 'proveedor-cotizacion-' + Date.now();
+    await DB.savePhoto({ id: fotoId, quote: 'proveedor', kind: 'cotizacion', blob: OCR.foto, fecha: new Date().toISOString() });
+    filas.forEach(f => {
+      const p = S.prices.find(x => x.id === f.matId); if (!p) return;
+      p.hist = p.hist || [];
+      p.hist.push({ precio: Math.round(f.precio * 100) / 100, fecha: OCR.fecha || today(), proveedor: OCR.proveedor.trim() || 'Cotización en foto', estado: 'propio', foto: fotoId });
+    });
+    await savePrices();
+    if (OCR.fotoURL) URL.revokeObjectURL(OCR.fotoURL);
+    OCR = null; filtro.cat = 'Todos'; filtro.open = null;
+    location.hash = '#/precios'; toast(filas.length + (filas.length === 1 ? ' precio guardado' : ' precios guardados'));
   }
 
   // ---------- AJUSTES ----------
@@ -365,7 +504,7 @@
       '<h2>Copia de seguridad</h2><div class="card"><p class="muted" style="margin-bottom:10px">Todo se guarda solo en este celular. Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
       '<div class="btns"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div></div>' +
       '<button class="btn block danger" data-act="wipe" style="margin-top:6px">Borrar todos los datos de este celular</button>' +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v1.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v1.2 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       nav('set');
   }
 
@@ -380,6 +519,7 @@
     else if (r === 'cot') html = await quoteView(h[1]);
     else if (r === 'trabajos') html = jobs();
     else if (r === 'precios') html = prices(h[1]);
+    else if (r === 'leer') html = leerView();
     else if (r === 'ajustes') html = settings();
     else html = home();
     closeViewer();
@@ -413,10 +553,13 @@
       case 'goStep': W.step = +t.dataset.n; render(); window.scrollTo(0, 0); break;
       case 'wizSave': t.disabled = true; await saveWizard(); break;
       case 'tab': tab = t.dataset.v; render(); break;
-      case 'color': q.color = t.dataset.v; await saveQ(q); if (viewer) viewer.build({ ...q, sepCorreas: S.R.sepCorreas, sepVigas: S.R.sepVigas });
+      case 'color': q.color = t.dataset.v; await saveQ(q); if (viewer) viewer.build(v3data(q));
         $app.querySelectorAll('.swatch').forEach(s => { const on = s.dataset.v === q.color; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on); }); break;
       case 'view': if (viewer) viewer.setView(t.dataset.v); break;
       case 'luz': v3opt.luz = v3opt.luz === 'dia' ? 'tarde' : 'dia'; if (viewer) viewer.setLight(v3opt.luz); t.classList.toggle('on', v3opt.luz === 'tarde'); break;
+      case 'cotas': v3opt.cotas = !v3opt.cotas; t.classList.toggle('on', v3opt.cotas); if (viewer) viewer.build(v3data(q)); break;
+      case 'copyCortes': try { await navigator.clipboard.writeText(cortesTxt(q, calc(q))); toast('Lista de cortes copiada'); } catch (err) { toast('No se pudo copiar; usa Enviar por WhatsApp'); } break;
+      case 'waCortes': window.open('https://wa.me/?text=' + encodeURIComponent(cortesTxt(q, calc(q))), '_blank', 'noopener'); break;
       case 'auto': v3opt.auto = !v3opt.auto; if (viewer) viewer.autoRot = v3opt.auto; t.classList.toggle('on', v3opt.auto); break;
       case 'pdf': try { makePdf(q).save(pdfName(q)); toast('PDF descargado'); } catch (err) { toast('No se pudo crear el PDF'); console.error(err); } break;
       case 'sharePdf': try {
@@ -444,6 +587,9 @@
         const id = 'm' + Date.now(); S.prices.push({ id, cat: document.getElementById('nm-c').value, nombre: n, unidad: document.getElementById('nm-u').value.trim() || 'und', hist: [], custom: true });
         await savePrices(); filtro.open = id; filtro.cat = 'Todos'; toast('Material agregado'); render(); break; }
       case 'delMat': if (confirm('¿Quitar este material de la lista?')) { S.prices = S.prices.filter(x => x.id !== t.dataset.id); await savePrices(); render(); } break;
+      case 'ocrCancel': if (OCR && OCR.fotoURL) URL.revokeObjectURL(OCR.fotoURL); OCR = null; location.hash = '#/precios'; break;
+      case 'ocrSave': t.disabled = true; try { await guardarOcr(); } catch (err) { console.error(err); toast('No se pudo guardar'); t.disabled = false; } break;
+      case 'verFoto': { const u = await photoURL(t.dataset.id); if (u) window.open(u, '_blank', 'noopener'); else toast('No encontré esa foto en este celular'); break; }
       case 'resetRules': if (confirm('¿Volver todas las reglas a sus valores iniciales?')) { S.rules = D.RULES.map(r => ({ ...r })); await saveRules(); render(); toast('Reglas restauradas'); } break;
       case 'export': exportData(); break;
       case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este celular? Haz antes una copia si la necesitas.')) { await DB.clearAll(); urls.clear(); await load(); location.hash = '#/'; render(); toast('Datos borrados'); } break;
@@ -454,6 +600,10 @@
     const t = e.target;
     if (t.dataset.f && W) { W.q[t.dataset.f] = t.dataset.num ? num(t.value, W.q[t.dataset.f]) : t.value; if (t.dataset.num) updateLive(); return; }
     if (t.dataset.filter) { filtro[t.dataset.filter] = t.value; clearTimeout(t._d); t._d = setTimeout(() => { const pos = t.selectionStart; render().then(() => { const n = $app.querySelector('[data-filter="' + t.dataset.filter + '"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); }, 250); return; }
+    if (t.dataset.ocrf && OCR) { OCR[t.dataset.ocrf] = t.value; return; }
+    if (t.dataset.ocr && OCR) { const [i, f] = t.dataset.ocr.split(':'), row = OCR.filas[+i]; if (!row) return;
+      if (f === 'precio') { row.precio = num(t.value, null); refreshOcrBtn(); }
+      return; }
     if (t.dataset.emp) { S.empresa[t.dataset.emp] = t.value; clearTimeout(t._d); t._d = setTimeout(() => DB.set('empresa', S.empresa), 300); return; }
   });
   $app.addEventListener('change', async e => {
@@ -473,9 +623,24 @@
         toast('Foto guardada'); render();
       } catch (err) { toast('No se pudo leer la foto'); }
       return; }
+    if (t.dataset.ocr && OCR) { const [i, f] = t.dataset.ocr.split(':'), row = OCR.filas[+i]; if (!row) return;
+      if (f === 'usar') row.usar = t.checked;
+      if (f === 'matId') { row.matId = t.value || null; row.usar = !!row.matId; }
+      render(); return; }
+    if (t.dataset.actFile === 'ocr') { const file = t.files && t.files[0]; if (file) leerFoto(file); t.value = ''; return; }
     if (t.dataset.actFile === 'import') { const file = t.files && t.files[0]; if (file) importData(file); }
   });
-  function updateLive() { const el = document.getElementById('live'); if (el && W) el.textContent = live(calc(W.q)); }
+  function refreshOcrBtn() {
+    const b = $app.querySelector('[data-act="ocrSave"]'); if (!b || !OCR) return;
+    const n = OCR.filas.filter(f => f.usar && f.matId && f.precio > 0).length;
+    b.disabled = !n; b.textContent = 'Guardar ' + n + (n === 1 ? ' precio' : ' precios');
+  }
+  function updateLive() {
+    if (!W) return;
+    const c = calc(W.q), el = document.getElementById('live'), lb = document.getElementById('livebar');
+    if (el) el.textContent = live(c);
+    if (lb) lb.innerHTML = liveBar(c);
+  }
 
   // ---------- copia de seguridad ----------
   const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });

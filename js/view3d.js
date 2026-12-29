@@ -101,8 +101,8 @@
 
     build(s) {
       const T = this.T, g = this.group;
-      g.traverse(o => { if (o.geometry) o.geometry.dispose(); }); g.clear();
-      const L = +s.largo, A = +s.ancho, v = +s.vuelo, p = (+s.pend) / 100, H = 2.6, dos = s.tipo !== 'una';
+      g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } }); g.clear();
+      const L = +s.largo, A = +s.ancho, v = +s.vuelo, p = (+s.pend) / 100, H = +s.alto > 1 ? +s.alto : 2.6, dos = s.tipo !== 'una';
       const sepC = s.sepCorreas || 0.9, sepV = s.sepVigas || 3;
       const S = z => dos ? H + (A / 2 - Math.abs(z)) * p : H + (A / 2 - z) * p;
       const xe = L / 2 + v, ze = A / 2 + v, largoT = L + 2 * v;
@@ -177,11 +177,42 @@
           const dp = new T.Mesh(new T.CylinderGeometry(0.035, 0.035, y - 0.12, 16), gm); dp.position.set(xe - 0.15, (y - 0.12) / 2 + 0.12, z); add(dp);
         });
       }
+      if (s.cotas) this.cotas(s, L, A, H, xe, ze);
       this.target = new T.Vector3(0, H * 0.62, 0);
       this.o.dist = Math.max(L + 2 * v, A + 2 * v, 4) * 1.35 + 3;
       const sc = this.sun.shadow.camera, ext = Math.max(L, A) / 2 + 3;
       sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.updateProjectionMatrix();
       this.dirty = true;
+    }
+
+    // Medidas escritas sobre el modelo: largo, ancho y, con postes, la altura del lado bajo
+    cotas(s, L, A, H, xe, ze) {
+      const T = this.T, g = this.group, sz = Math.max(xe, ze) * 2;
+      const mat = new T.LineBasicMaterial({ color: '#1e2a36', depthTest: false, transparent: true, toneMapped: false });
+      const seg = pts => { const l = new T.LineSegments(new T.BufferGeometry().setFromPoints(pts.map(q => new T.Vector3(q[0], q[1], q[2]))), mat); l.renderOrder = 10; g.add(l); };
+      const label = (txt, pos) => {
+        const cv = document.createElement('canvas'), fs = 54, ctx = cv.getContext('2d');
+        ctx.font = '600 ' + fs + 'px system-ui, -apple-system, Roboto, sans-serif';
+        cv.width = Math.ceil(ctx.measureText(txt).width) + 40; cv.height = fs + 30;
+        ctx.font = '600 ' + fs + 'px system-ui, -apple-system, Roboto, sans-serif';
+        const w = cv.width, h = cv.height, r = 18;
+        ctx.fillStyle = 'rgba(255,255,255,0.93)'; ctx.beginPath(); ctx.moveTo(r, 0); ctx.lineTo(w - r, 0); ctx.quadraticCurveTo(w, 0, w, r); ctx.lineTo(w, h - r); ctx.quadraticCurveTo(w, h, w - r, h);
+        ctx.lineTo(r, h); ctx.quadraticCurveTo(0, h, 0, h - r); ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0); ctx.fill();
+        ctx.fillStyle = '#1e2a36'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 20, h / 2 + 2);
+        const tex = new T.CanvasTexture(cv); tex.encoding = T.sRGBEncoding; tex.anisotropy = 4;
+        const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+        const hh = 0.2 + sz * 0.028; sp.scale.set(hh * w / h, hh, 1); sp.position.set(pos[0], pos[1], pos[2]); sp.renderOrder = 11; g.add(sp);
+      };
+      const y = 0.15, tk = 0.14, zf = ze + 0.55, xr = xe + 0.55;
+      seg([[-L / 2, y, zf], [L / 2, y, zf], [-L / 2, y, zf - tk], [-L / 2, y, zf + tk], [L / 2, y, zf - tk], [L / 2, y, zf + tk]]);
+      label('Largo ' + L.toFixed(2) + ' m', [0, y + 0.05, zf + 0.42]);
+      seg([[xr, y, -A / 2], [xr, y, A / 2], [xr - tk, y, -A / 2], [xr + tk, y, -A / 2], [xr - tk, y, A / 2], [xr + tk, y, A / 2]]);
+      label('Ancho ' + A.toFixed(2) + ' m', [xr + 0.5, y + 0.05, 0]);
+      if (+s.alto > 1) {
+        const x = L / 2 + 0.4, z = A / 2;
+        seg([[x, 0.12, z], [x, H, z], [x - tk, 0.12, z], [x + tk, 0.12, z], [x - tk, H, z], [x + tk, H, z]]);
+        label('Poste ' + H.toFixed(2) + ' m', [x + 0.25, H * 0.5, z + 0.15]);
+      }
     }
 
     // Imagen fija para la proforma: vista 3/4 sin girar

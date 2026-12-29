@@ -42,6 +42,7 @@
     { id: 'trasLM', grupo: 'Traslado y precio final', label: 'Traslado en La Merced, ida y vuelta', unit: 'S/', value: 25, origen: 'angel', step: 5 },
     { id: 'trasSR', grupo: 'Traslado y precio final', label: 'Traslado a San Ramón, ida y vuelta', unit: 'S/', value: 35, origen: 'angel', step: 5 },
     { id: 'margen', grupo: 'Traslado y precio final', label: 'Margen de ganancia', unit: '%', value: 0, origen: 'ejemplo', step: 1 },
+    { id: 'adelanto', grupo: 'Traslado y precio final', label: 'Adelanto al empezar (el resto se cobra al entregar)', unit: '%', value: 50, origen: 'ejemplo', step: 5 },
     { id: 'igv', grupo: 'Traslado y precio final', label: 'IGV cuando hay factura', unit: '%', value: 18, origen: 'expediente', step: 1 },
     { id: 'validez', grupo: 'Traslado y precio final', label: 'Validez de la proforma', unit: 'días', value: 15, origen: 'ejemplo', step: 1 }
   ];

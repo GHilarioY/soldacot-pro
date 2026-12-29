@@ -81,7 +81,9 @@
     ensure(24);
     const tot = (l, v, b) => { doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setFontSize(b ? 11.5 : 9.5); txt(l, W - M - 45, y, { align: 'right' }); txt(money(v), W - M - 2, y, { align: 'right' }); y += b ? 7 : 5.5; };
     if (q.factura) { tot('Subtotal', c.subtotal); tot('IGV ' + R.igv + '%', c.igv); }
-    color(blue); tot(q.factura ? 'Total' : 'Total (sin IGV)', c.total, true); color(ink); y += 2;
+    color(blue); tot(q.factura ? 'Total' : 'Total (sin IGV)', c.total, true); color(ink);
+    if (c.adelanto != null) { color(soft); tot('Adelanto al empezar (' + (Math.round(c.adelantoP * 10) / 10) + '%)', c.adelanto); tot('Saldo al entregar', c.saldo); color(ink); }
+    y += 2;
 
     // Lo que incluye
     const inc = c.lines.filter(l => l.tipo === 'material').map(l => l.cantTxt + ' · ' + l.nombre);
