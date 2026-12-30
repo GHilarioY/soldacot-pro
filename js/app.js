@@ -66,7 +66,8 @@
   const savePrices = () => { index(); return DB.set('prices', S.prices); };
   const calc = q => CALC.calcular(q, S.R, S.M);
   async function nextCode() {
-    const y = new Date().getFullYear(), n = ((await DB.get('seq-' + y)) || 0) + 1;
+    const y = new Date().getFullYear(), local = (await DB.get('seq-' + y)) || 0;
+    const nube = window.SCSync ? await SCSync.codigo(y, local) : null, n = nube || local + 1;
     await DB.set('seq-' + y, n);
     return 'COT-' + y + '-' + String(n).padStart(3, '0');
   }
@@ -77,7 +78,9 @@
   async function photoURL(id) {
     if (!id) return null;
     if (urls.has(id)) return urls.get(id);
-    const p = await DB.photo(id); if (!p) return null;
+    let p = await DB.photo(id);
+    if (!p && window.SCSync) p = await SCSync.foto(id);
+    if (!p) return null;
     const u = URL.createObjectURL(p.blob); urls.set(id, u); return u;
   }
   function resize(file, maxSide) {
@@ -139,7 +142,7 @@
     return top(S.empresa.nombre || 'SoldaCot Pro', 'Cotizador de techos metálicos') + '<div class="cols"><div class="cmain">' +
       '<a class="btn primary block" href="#/nueva" style="min-height:58px;font-size:17px;margin-bottom:12px">' + svg(ICON.plus) + 'Nueva cotización</a>' +
       (pend ? '<a class="warn link" href="#/precios/falta">' + (pend === 1 ? 'Falta 1 precio' : 'Faltan ' + pend + ' precios') + ' por poner. Mientras falten, el total sale parcial. <b>Completar</b></a>' : '') +
-      (S.quotes.length ? '<h2 style="margin:16px 0 8px">Tus cotizaciones</h2>' : '') +
+      nubeAviso() + (S.quotes.length ? '<h2 style="margin:16px 0 8px">Tus cotizaciones</h2>' : '') +
       (muchas ? '<input class="input" data-filter="buscar" value="' + esc(f.buscar) + '" placeholder="Buscar por cliente, lugar o código" style="margin-bottom:10px" aria-label="Buscar">' +
         '<div class="chips">' + [['todas', 'Todas']].concat(ESTADOS).map(e => '<button class="pill' + (f.estado === e[0] ? ' on' : '') + '" data-act="festado" data-v="' + e[0] + '">' + e[1] + '</button>').join('') + '</div>' : '') +
       (S.quotes.length ? (list.length ? '<div class="card tight list">' + list.map(quoteRow).join('') + '</div>' : '<div class="card empty">No hay cotizaciones con ese filtro.</div>')
@@ -585,7 +588,7 @@
       grupos.map(g => { const rs = S.rules.filter(r => r.grupo === g), n = rs.filter(r => r.origen === 'ejemplo').length;
         return det('g-' + g, g, rs.length + (rs.length === 1 ? ' regla' : ' reglas') + (n ? ' · ' + n + ' de ejemplo' : ''), rs.map(r =>
           '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div>' + (r.origen === 'ejemplo' ? '<div style="margin-top:4px">' + chip('ejemplo') + '</div>' : '') + '</div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('')); }).join('') +
-      '</div><div class="cside">' +
+      '</div><div class="cside">' + nubeCard() +
       '<div class="card"><b>Vista</b><p class="muted small" style="margin:2px 0 10px">Automática usa la versión de computadora en pantallas grandes y la de celular en el teléfono.</p>' +
       '<div class="seg">' + [['auto', 'Automática'], ['cel', 'Celular'], ['pc', 'Computadora']].map(o => '<button type="button" data-act="vista" data-v="' + o[0] + '" class="' + (vp === o[0] ? 'on' : '') + '" aria-pressed="' + (vp === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
       det('opc', 'Copia de seguridad y más', 'Guardar o restaurar tus datos',
@@ -593,7 +596,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.3 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.4 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
@@ -695,7 +698,9 @@
       case 'verFoto': { const u = await photoURL(t.dataset.id); if (u) window.open(u, '_blank', 'noopener'); else toast('No encontré esa foto en este celular'); break; }
       case 'resetRules': if (confirm('¿Volver todas las reglas a sus valores iniciales?')) { S.rules = D.RULES.map(r => ({ ...r })); await saveRules(); render(); toast('Reglas restauradas'); } break;
       case 'export': exportData(); break;
-      case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este celular? Haz antes una copia si la necesitas.')) { await DB.clearAll(); urls.clear(); cur = null; await load(); location.hash = '#/'; render(); toast('Datos borrados'); } break;
+      case 'login': if (window.SCSync) SCSync.entrar(); break;
+      case 'logout': if (window.SCSync && confirm('¿Salir de tu cuenta de Google en este equipo? Los datos se quedan aquí y en la nube.')) await SCSync.salir(); break;
+      case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este equipo? Haz antes una copia si la necesitas. Si entraste con Google, lo que está en la nube se queda y vuelve a bajar.')) { await DB.clearAll(); urls.clear(); cur = null; await load(); location.hash = '#/'; render(); toast('Datos borrados'); if (window.SCSync) SCSync.arrancar(); } break;
     }
   });
 
@@ -771,18 +776,71 @@
     try {
       const d = JSON.parse(await file.text());
       if (d.app !== 'soldacot-pro') throw new Error('archivo');
-      if (!confirm('Restaurar reemplaza los datos de este celular por los de la copia del ' + fdate(d.fecha) + '. ¿Seguir?')) return;
+      if (!confirm('Restaurar reemplaza los datos de este equipo por los de la copia del ' + fdate(d.fecha) + '. ¿Seguir?')) return;
       await DB.clearAll(); urls.clear();
       await DB.set('empresa', d.empresa); await DB.set('rules', d.rules); await DB.set('prices', d.prices);
       for (const q of d.quotes || []) await DB.saveQuote(q);
       for (const p of d.photos || []) { const b = await (await fetch(p.data)).blob(); await DB.savePhoto({ id: p.id, quote: p.quote, kind: p.kind, fecha: p.fecha, blob: b }); }
       for (const y in (d.seqs || {})) await DB.set('seq-' + y, d.seqs[y]);
-      await load(); location.hash = '#/'; render(); toast('Copia restaurada');
+      await load(); location.hash = '#/'; render(); toast('Copia restaurada'); if (window.SCSync) SCSync.arrancar();
     } catch (e) { toast('Ese archivo no es una copia de SoldaCot Pro'); }
   }
 
+  // ---------- nube: los mismos datos en todos los equipos ----------
+  let nube = window.SCSync ? SCSync.info() : { configurado: false }, pintarLuego = false;
+  const hora = iso => iso ? new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) : '';
+  function nubeCard() {
+    const n = nube; if (!n.configurado) return '';
+    const btnIn = '<button class="btn primary block" data-act="login">Entrar con Google</button>';
+    let txt, btn = '';
+    if (n.estado === 'ok') { txt = 'Conectado como <b>' + esc(n.email) + '</b>. ' + (n.pendientes ? n.pendientes + (n.pendientes === 1 ? ' cambio' : ' cambios') + ' por subir; se suben solos con señal.' : 'Todo al día' + (n.ultima ? ' (' + hora(n.ultima) + ')' : '') + '.'); btn = '<button class="btn block" data-act="logout">Salir</button>'; }
+    else if (n.estado === 'sincronizando') txt = 'Sincronizando con la nube…';
+    else if (n.estado === 'denegado') { txt = 'La cuenta <b>' + esc(n.error) + '</b> no tiene permiso. Entra con la cuenta de Gustavo o de Angel.'; btn = btnIn; }
+    else if (n.estado === 'sinred') { txt = 'Sin internet. Sigues trabajando en este equipo y se sincroniza cuando vuelva la señal.'; btn = n.email ? '' : btnIn; }
+    else if (n.estado === 'error') { txt = 'No se pudo sincronizar (' + esc(n.error) + '). Tus datos siguen en este equipo.'; btn = '<button class="btn block" data-act="login">Intentar de nuevo</button>'; }
+    else if (n.estado === 'cargando') txt = 'Conectando…';
+    else { txt = 'Entra con tu cuenta de Google para tener las mismas cotizaciones y precios en el celular y la computadora.'; btn = btnIn; }
+    return '<div class="card"><b>Tus datos en todos tus equipos</b><p class="muted small" style="margin:4px 0 10px">' + txt + '</p>' + btn + '</div>';
+  }
+  const nubeAviso = () => nube.configurado && (nube.estado === 'fuera' || nube.estado === 'denegado') ? '<a class="warn link" href="#/ajustes">Entra con Google para ver tus datos en el celular y la computadora. <b>Entrar</b></a>' : '';
+  // llegó un cambio de otro equipo
+  async function remoto(rutas) {
+    if (rutas.indexOf('todo') >= 0) {
+      const id = cur && cur.id; await load();
+      if (id) { const n = S.quotes.find(x => x.id === id); if (n) cur = n; else if (cur.codigo) { cur = null; location.hash = '#/'; } }
+      return repintar();
+    }
+    let kv = false;
+    for (const r of rutas) {
+      const i = r.indexOf('/'), c = r.slice(0, i), id = r.slice(i + 1);
+      if (c === 'kv') { kv = true; continue; }
+      const q = await DB.quote(id), k = S.quotes.findIndex(x => x.id === id);
+      if (q) { if (k >= 0) S.quotes[k] = q; else S.quotes.push(q); } else if (k >= 0) S.quotes.splice(k, 1);
+      if (cur && cur.id === id) {
+        if (q) { cur = q; toast('Esta cotización se actualizó desde otro equipo'); }
+        else { cur = null; location.hash = '#/'; toast('Esa cotización se borró en otro equipo'); }
+      }
+    }
+    if (kv) { S.rules = (await DB.get('rules')) || S.rules; S.prices = (await DB.get('prices')) || S.prices; S.empresa = (await DB.get('empresa')) || S.empresa; }
+    S.quotes.sort((x, y) => (y.creado || '').localeCompare(x.creado || ''));
+    index(); repintar();
+  }
+  // no se redibuja mientras se escribe en un campo: se hace al salir de él
+  function repintar() {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && $app.contains(a)) { pintarLuego = true; return; }
+    pintarLuego = false; render();
+  }
+  document.addEventListener('focusout', () => { if (pintarLuego) setTimeout(() => { if (pintarLuego) repintar(); }, 50); });
+
   // ---------- inicio ----------
   window.addEventListener('hashchange', () => { render(); });
-  load().then(render).catch(err => { $app.innerHTML = '<div class="card" style="margin-top:20px">No se pudo abrir el almacenamiento del navegador. Prueba en Chrome sin modo incógnito.<br><small>' + esc(err && err.message) + '</small></div>'; });
+  load().then(render).then(() => {
+    if (window.SCSync) SCSync.conectar({ cambio: remoto, estado: n => {
+      const antes = nube; nube = n;
+      const h = location.hash;
+      if ((h === '#/ajustes' || h === '' || h === '#/' || h === '#') && (antes.estado !== n.estado || antes.pendientes !== n.pendientes || antes.email !== n.email)) repintar();
+    } });
+  }).catch(err => { $app.innerHTML = '<div class="card" style="margin-top:20px">No se pudo abrir el almacenamiento del navegador. Prueba en Chrome sin modo incógnito.<br><small>' + esc(err && err.message) + '</small></div>'; });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
