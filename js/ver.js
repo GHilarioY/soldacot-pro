@@ -33,7 +33,7 @@
       '<div id="nogl"></div>' +
       '<div class="ctl" role="group" aria-label="Controles de la vista">' +
         '<button class="pill on" data-v="iso">3/4</button><button class="pill" data-v="front">Frente</button><button class="pill" data-v="side">Lado</button>' +
-        '<button class="pill" data-luz="1">Luz de tarde</button><button class="pill on" data-cotas="1">Medidas</button><button class="pill on" data-giro="1">Girar solo</button></div>' +
+        '<button class="pill on" data-cotas="1">Medidas</button><button class="pill on" data-giro="1">Girar solo</button></div>' +
       '<div class="ref">Vista 3D referencial con las medidas de esta proforma.</div>' +
       '<div class="grid"><div class="card"><h2>El trabajo</h2>' +
         ((p.cl || p.lu) ? '<p class="muted" style="margin:0 0 8px">' + [p.cl ? 'Para ' + esc(p.cl) : '', p.lu ? esc(p.lu) : ''].filter(Boolean).join(' · ') + '</p>' : '') +
@@ -58,7 +58,6 @@
     document.querySelector('.ctl').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b || !viewer) return;
       if (b.dataset.v) { viewer.setView(b.dataset.v); document.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); }
-      if (b.dataset.luz) { const t = !b.classList.contains('on'); b.classList.toggle('on', t); viewer.setLight(t ? 'tarde' : 'dia'); }
       if (b.dataset.cotas) { sc.cotas = !b.classList.contains('on'); b.classList.toggle('on', sc.cotas); viewer.build(sc); }
       if (b.dataset.giro) { viewer.autoRot = !b.classList.contains('on'); b.classList.toggle('on', viewer.autoRot); }
     });

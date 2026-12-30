@@ -640,7 +640,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.6.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.6.2 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
