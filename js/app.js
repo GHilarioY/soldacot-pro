@@ -348,6 +348,8 @@
       '<div class="between" style="padding-top:10px"><b>' + (q.factura ? 'Total' : 'Total sin IGV') + '</b><span class="big">' + money(c.total) + '</span></div>' +
       (c.adelanto == null ? '' : '<div class="small muted" style="margin-top:4px">Adelanto ' + money(c.adelanto) + ' al empezar y saldo ' + money(c.saldo) + ' al entregar.</div>') + '</div>' +
       '<button class="btn primary block" data-act="wa" style="margin-bottom:10px">Enviar por WhatsApp</button>' +
+      '<div class="lbl">Enlace con el techo en 3D</div><div class="btns" style="margin-bottom:6px"><button class="btn" data-act="wa3d">Enviar enlace 3D</button><button class="btn" data-act="copy3d">Copiar enlace</button><button class="btn" data-act="ver3d">Ver como el cliente</button></div>' +
+      '<div class="small muted" style="margin-bottom:12px">El cliente lo abre en su celular, gira el techo y ve el monto, sin entrar a ninguna cuenta.</div>' +
       '<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="pdf">PDF para el cliente</button>' + (canShareFiles() ? '<button class="btn" data-act="sharePdf">Compartir PDF</button>' : '') + '</div>' +
       det('interno', 'Solo para ti', 'Costo desglosado y lista de compra', parts.map(p => '<div class="between gr1"><span>' + esc(p.n) + (p.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(p.monto) + '</span></div>').join('') +
         (c.soloMano ? '<div class="small muted" style="margin:6px 0">Materiales que compra el cliente: ' + money(c.matCliente) + ' aprox. (no se cobran).</div>' : '') +
@@ -413,6 +415,28 @@
     const txt = 'Hola' + (q.cliente ? ' ' + q.cliente : '') + ', le envío la proforma ' + q.codigo + ' de ' + (S.empresa.nombre || 'nuestro taller') + ':\n\n' +
       window.SCPdf.descripcion(q, c) + '\n\n' + (q.factura ? 'Total con IGV: ' : 'Total: ') + money(c.total) + (q.factura ? '' : ' (sin IGV)') +
       (c.incompleto ? '\n(Monto referencial: hay datos por confirmar.)' : '') + (c.adelanto == null ? '' : '\nAdelanto al empezar (' + fmtP(c.adelantoP) + '%): ' + money(c.adelanto) + '. Saldo al entregar: ' + money(c.saldo) + '.') + (c.validez ? '\nVálida por ' + c.validez + ' días.' : '') + (q.notas ? '\n\n' + q.notas : '');
+    return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
+  }
+
+  // Enlace para el cliente: solo lo que ve en la proforma (sin costos internos), dentro del mismo enlace
+  function enlace3d(q) {
+    const c = calc(q), e = S.empresa || {};
+    const p = {
+      v: 1, e: { n: e.nombre || '', d: e.direccion || '', t: e.telefono || '' }, k: q.codigo || '', cl: q.cliente || '', lu: q.lugar || '',
+      f: String(q.editado || q.creado || new Date().toISOString()).slice(0, 10),
+      s: { largo: +q.largo, ancho: +q.ancho, vuelo: +q.vuelo, pend: +q.pend, tipo: q.tipo, soporte: q.soporte, postes: +q.postes, cubierta: q.cubierta, color: q.color,
+        pintura: q.pintura, canaleta: q.canaleta, alto: q.soporte === 'postes' ? S.R.altPoste : null, sepCorreas: S.R.sepCorreas, sepVigas: S.R.sepVigas },
+      d: window.SCPdf.descripcion(q, c), al: q.alcance === 'mano' ? 'mano' : 'todo', m: c.total,
+      ig: q.factura ? S.R.igv : 0, st: q.factura ? c.subtotal : null, iv: q.factura ? c.igv : null,
+      ad: c.adelanto, sa: c.adelanto == null ? null : c.saldo, ap: c.adelanto == null ? null : fmtP(c.adelantoP), va: c.validez || null, n: q.notas || '', r: c.incompleto ? 1 : 0
+    };
+    return new URL('ver.html', location.href.split('#')[0]).href + '#' + window.SCLink.encode(p);
+  }
+  function wa3dLink(q) {
+    const d = String(q.telefono || '').replace(/\D/g, '');
+    const phone = d.length === 9 && d[0] === '9' ? '51' + d : (d.length >= 11 ? d : '');
+    const txt = 'Hola' + (q.cliente ? ' ' + q.cliente : '') + ', le envío la proforma ' + q.codigo + ' de ' + (S.empresa.nombre || 'nuestro taller') +
+      '. En este enlace puede ver su techo en 3D, girarlo y ver el monto:\n\n' + enlace3d(q);
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
   }
 
@@ -597,7 +621,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.5.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.6 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
@@ -673,6 +697,9 @@
         await navigator.share({ files: [file], title: 'Proforma ' + q.codigo });
       } catch (err) { if (err && err.name !== 'AbortError') toast('No se pudo compartir; usa Descargar PDF'); } break;
       case 'wa': await ensureSaved(); window.open(waLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
+      case 'wa3d': await ensureSaved(); window.open(wa3dLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
+      case 'copy3d': await ensureSaved(); try { await navigator.clipboard.writeText(enlace3d(q)); toast('Enlace 3D copiado'); } catch (err) { toast('No se pudo copiar; usa Enviar enlace 3D'); } break;
+      case 'ver3d': await ensureSaved(); window.open(enlace3d(q), '_blank', 'noopener'); break;
       case 'dup': { await ensureSaved(); const n = JSON.parse(JSON.stringify(q)); n.id = uid(); n.codigo = await nextCode(); n.creado = new Date().toISOString(); n.editado = n.creado; n.estado = 'borrador'; n.cobrado = null; n.fotos = { croquis: null, antes: null, despues: null };
         await DB.saveQuote(n); S.quotes.unshift(n); tab = 'medidas'; location.hash = '#/cot/' + n.id; toast('Copia ' + n.codigo + ' creada'); break; }
       case 'del': if (!q.codigo) { cur = null; location.hash = '#/'; break; }
