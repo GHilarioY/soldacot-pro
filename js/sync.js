@@ -24,8 +24,15 @@
   const listo = () => !!(fs && st.email && meta && meta.init[T] && st.estado !== 'denegado');
   const pendientes = () => meta ? Object.keys(meta.items).filter(k => !meta.items[k].up).length : 0;
   let estT = null;
-  const avisar = () => { clearTimeout(estT); estT = setTimeout(() => { try { onEstado(info()); } catch (e) { /* nada */ } }, 120); };
-  const info = () => ({ estado: st.estado, email: st.email, error: st.error, ultima: st.ultima, pendientes: pendientes(), configurado: !!CFG });
+  // Sesión verificada en este equipo: se guarda para abrir sin internet la próxima vez
+  const CLAVE = 'sc-sesion';
+  const sesionGuardada = () => { try { return localStorage.getItem(CLAVE) || ''; } catch (e) { return ''; } };
+  const marcarSesion = () => { try {
+    if (st.estado === 'ok' && st.email) localStorage.setItem(CLAVE, st.email);
+    else if (st.estado === 'fuera' || st.estado === 'denegado') localStorage.removeItem(CLAVE);
+  } catch (e) { /* sin almacenamiento */ } };
+  const avisar = () => { marcarSesion(); clearTimeout(estT); estT = setTimeout(() => { try { onEstado(info()); } catch (e) { /* nada */ } }, 120); };
+  const info = () => ({ estado: st.estado, email: st.email, error: st.error, ultima: st.ultima, pendientes: pendientes(), configurado: !!CFG, sesion: sesionGuardada() });
   const ref = (col, id) => F.doc(fs, 'talleres', T, col, id);
   const col = c => F.collection(fs, 'talleres', T, c);
 

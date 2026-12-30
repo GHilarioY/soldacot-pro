@@ -1,19 +1,19 @@
 /* SoldaCot Pro · datos iniciales.
    Precios: del expediente de Multiservicios Angel (ago–nov 2026), guardados como históricos.
-   Reglas: cada una dice de dónde sale (expediente, dato de Angel o ejemplo para confirmar).
+   Reglas: cada una dice de dónde sale (expediente o dato de Angel). Lo que Angel no ha dicho queda vacío para que lo llene.
    v2 (27 dic 2026): precios y reglas que dio Angel. */
 (function (root) {
   'use strict';
 
-  const DATA_VERSION = 4;
+  const DATA_VERSION = 5;
 
-  // origen: 'expediente' (archivo MD), 'angel' (lo dijo Angel), 'ejemplo' (falta confirmar), 'propio' (lo cambió el usuario en la app)
+  // origen: 'expediente' (archivo MD), 'angel' (lo dijo Angel), 'vacio' (falta que Angel lo llene), 'propio' (lo cambió el usuario en la app)
   const RULES = [
     { id: 'manoM2', grupo: 'Mano de obra', label: 'Mano de obra por m² de techo', unit: 'S/', value: 20, origen: 'expediente', step: 1 },
-    { id: 'fPiso2', grupo: 'Mano de obra', label: 'Factor 2.º piso', unit: '×', value: 1.15, origen: 'ejemplo', step: 0.05 },
-    { id: 'fPiso3', grupo: 'Mano de obra', label: 'Factor 3.er piso o más', unit: '×', value: 1.3, origen: 'ejemplo', step: 0.05 },
-    { id: 'fDifMedia', grupo: 'Mano de obra', label: 'Factor dificultad media', unit: '×', value: 1.15, origen: 'ejemplo', step: 0.05 },
-    { id: 'fDifAlta', grupo: 'Mano de obra', label: 'Factor dificultad alta', unit: '×', value: 1.3, origen: 'ejemplo', step: 0.05 },
+    { id: 'fPiso2', grupo: 'Mano de obra', label: 'Factor 2.º piso', unit: '×', value: null, origen: 'vacio', step: 0.05 },
+    { id: 'fPiso3', grupo: 'Mano de obra', label: 'Factor 3.er piso o más', unit: '×', value: null, origen: 'vacio', step: 0.05 },
+    { id: 'fDifMedia', grupo: 'Mano de obra', label: 'Factor dificultad media', unit: '×', value: null, origen: 'vacio', step: 0.05 },
+    { id: 'fDifAlta', grupo: 'Mano de obra', label: 'Factor dificultad alta', unit: '×', value: null, origen: 'vacio', step: 0.05 },
     { id: 'plantarPoste', grupo: 'Mano de obra', label: 'Plantado de cada poste nuevo', unit: 'S/', value: 40, origen: 'angel', step: 5 },
     { id: 'jornal', grupo: 'Mano de obra', label: 'Jornal del ayudante por día', unit: 'S/', value: 90, origen: 'angel', step: 5 },
     { id: 'm2Dia', grupo: 'Mano de obra', label: 'm² de techo que avanzan por día', unit: 'm²', value: 10, origen: 'angel', step: 1 },
@@ -21,8 +21,8 @@
     { id: 'sepCorreas', grupo: 'Estructura', label: 'Separación entre correas', unit: 'm', value: 1.7, origen: 'angel', step: 0.05 },
     { id: 'sepVigas', grupo: 'Estructura', label: 'Separación entre vigas / tijerales', unit: 'm', value: 3, origen: 'angel', step: 0.25 },
     { id: 'altPoste', grupo: 'Estructura', label: 'Altura del poste en la parte más baja', unit: 'm', value: 2.8, origen: 'angel', step: 0.1 },
-    { id: 'merma', grupo: 'Estructura', label: 'Merma de fierro y calamina', unit: '%', value: 5, origen: 'ejemplo', step: 1 },
-    { id: 'pernosApoyo', grupo: 'Estructura', label: 'Pernos de expansión por apoyo', unit: 'und', value: 4, origen: 'ejemplo', step: 1 },
+    { id: 'merma', grupo: 'Estructura', label: 'Merma de fierro y calamina', unit: '%', value: null, origen: 'vacio', step: 1 },
+    { id: 'pernosApoyo', grupo: 'Estructura', label: 'Pernos de expansión por apoyo', unit: 'und', value: null, origen: 'vacio', step: 1 },
 
     { id: 'porPlanchaOnd', grupo: 'Cobertura', label: 'Autoperforantes por plancha ondulada', unit: 'und', value: 10, origen: 'angel', step: 1 },
     { id: 'porPlanchaTR5', grupo: 'Cobertura', label: 'Autoperforantes por plancha TR5', unit: 'und', value: 15, origen: 'angel', step: 1 },
@@ -31,20 +31,20 @@
     { id: 'utilL', grupo: 'Cobertura', label: 'Largo útil de plancha (3.60 m menos 15 cm de traslape)', unit: 'm', value: 3.45, origen: 'angel', step: 0.05 },
 
     { id: 'rendZinc', grupo: 'Pintura', label: 'Rendimiento zincromato', unit: 'm²/gal', value: 25, origen: 'expediente', step: 1 },
-    { id: 'manosZinc', grupo: 'Pintura', label: 'Manos de zincromato', unit: 'manos', value: 1, origen: 'ejemplo', step: 1 },
+    { id: 'manosZinc', grupo: 'Pintura', label: 'Manos de zincromato', unit: 'manos', value: null, origen: 'vacio', step: 1 },
     { id: 'rendEsm', grupo: 'Pintura', label: 'Rendimiento esmalte / gloss', unit: 'm²/gal', value: 50, origen: 'expediente', step: 1 },
-    { id: 'manosEsm', grupo: 'Pintura', label: 'Manos de esmalte de acabado', unit: 'manos', value: 2, origen: 'ejemplo', step: 1 },
-    { id: 'thinnerGal', grupo: 'Pintura', label: 'Thinner por galón de pintura', unit: 'gal', value: 0.25, origen: 'ejemplo', step: 0.05 },
+    { id: 'manosEsm', grupo: 'Pintura', label: 'Manos de esmalte de acabado', unit: 'manos', value: null, origen: 'vacio', step: 1 },
+    { id: 'thinnerGal', grupo: 'Pintura', label: 'Thinner por galón de pintura', unit: 'gal', value: null, origen: 'vacio', step: 0.05 },
 
-    { id: 'kgSold', grupo: 'Consumibles', label: 'kg de fierro por cada kg de soldadura', unit: 'kg', value: 50, origen: 'ejemplo', step: 5 },
-    { id: 'barrasDisco', grupo: 'Consumibles', label: 'Barras por cada disco de corte', unit: 'barras', value: 6, origen: 'ejemplo', step: 1 },
+    { id: 'kgSold', grupo: 'Consumibles', label: 'kg de fierro por cada kg de soldadura', unit: 'kg', value: null, origen: 'vacio', step: 5 },
+    { id: 'barrasDisco', grupo: 'Consumibles', label: 'Barras por cada disco de corte', unit: 'barras', value: null, origen: 'vacio', step: 1 },
 
     { id: 'trasLM', grupo: 'Traslado y precio final', label: 'Traslado en La Merced, ida y vuelta', unit: 'S/', value: 25, origen: 'angel', step: 5 },
     { id: 'trasSR', grupo: 'Traslado y precio final', label: 'Traslado a San Ramón, ida y vuelta', unit: 'S/', value: 35, origen: 'angel', step: 5 },
-    { id: 'margen', grupo: 'Traslado y precio final', label: 'Margen de ganancia', unit: '%', value: 0, origen: 'ejemplo', step: 1 },
-    { id: 'adelanto', grupo: 'Traslado y precio final', label: 'Adelanto al empezar (el resto se cobra al entregar)', unit: '%', value: 50, origen: 'ejemplo', step: 5 },
+    { id: 'margen', grupo: 'Traslado y precio final', label: 'Margen de ganancia', unit: '%', value: 0, origen: 'angel', step: 1 },
+    { id: 'adelanto', grupo: 'Traslado y precio final', label: 'Adelanto al empezar (el resto se cobra al entregar)', unit: '%', value: null, origen: 'vacio', step: 5 },
     { id: 'igv', grupo: 'Traslado y precio final', label: 'IGV cuando hay factura', unit: '%', value: 18, origen: 'expediente', step: 1 },
-    { id: 'validez', grupo: 'Traslado y precio final', label: 'Validez de la proforma', unit: 'días', value: 15, origen: 'ejemplo', step: 1 }
+    { id: 'validez', grupo: 'Traslado y precio final', label: 'Validez de la proforma', unit: 'días', value: null, origen: 'vacio', step: 1 }
   ];
 
   // kgm = kg por metro, perim = metros de superficie a pintar por metro de perfil
@@ -88,7 +88,7 @@
     { n: 'Rejilla de rampa', d: '0.80 × 0.70 m', p: 110, u: '0.56 m²' }
   ];
 
-  const EMPRESA = { nombre: 'Multiservicios Angel', ruc: '', telefono: '', direccion: 'San Carlos, La Merced, Chanchamayo', pie: 'Gracias por su confianza.' };
+  const EMPRESA = { nombre: 'Multiservicios Angel', ruc: '', telefono: '', direccion: 'San Carlos, La Merced, Chanchamayo', pie: '' };
 
   const NEW_QUOTE = () => ({
     cliente: '', telefono: '', lugar: '', trasZona: 'lm', trasMonto: null, alcance: 'todo',

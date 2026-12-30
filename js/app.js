@@ -23,7 +23,7 @@
     back: 'M15 18l-6-6 6-6'
   };
   const svg = (d, w) => '<svg viewBox="0 0 24 24" width="' + (w || 22) + '" height="' + (w || 22) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
-  const ORIG = { expediente: ['Expediente', 'amb'], historico: ['Precio histórico', 'amb'], angel: ['Dato de Angel', 'blu'], ejemplo: ['Regla de ejemplo', 'grn'], propio: ['Confirmado', 'blu'], falta: ['Falta precio', ''] };
+  const ORIG = { expediente: ['Expediente', 'amb'], historico: ['Precio histórico', 'amb'], angel: ['Dato de Angel', 'blu'], vacio: ['Falta llenar', ''], ejemplo: ['Regla de ejemplo', 'grn'], propio: ['Confirmado', 'blu'], falta: ['Falta precio', ''] };
   const chip = o => { const c = ORIG[o] || [o, '']; return '<span class="chip ' + c[1] + '">' + esc(c[0]) + '</span>'; };
   const ESTADOS = [['borrador', 'Borrador'], ['enviada', 'Enviada'], ['aceptada', 'Aceptada'], ['terminada', 'Terminada'], ['cobrada', 'Cobrada'], ['perdida', 'No se hizo']];
   const estadoTxt = e => (ESTADOS.find(x => x[0] === e) || ['', 'Borrador'])[1];
@@ -59,6 +59,7 @@
     S.prices = D.PRICES.map(d => { const p = S.prices.find(x => x.id === d.id); return { ...d, ...presJunta(d, p), hist: d.hist.map(h => ({ ...h })).concat(p ? own(p) : []) }; })
       .concat(S.prices.filter(p => p.custom));
     if (S.empresa.direccion === 'La Merced, Chanchamayo') S.empresa.direccion = D.EMPRESA.direccion;
+    if (S.empresa.pie === 'Gracias por su confianza.') S.empresa.pie = ''; // frase de ejemplo: solo se quita si nadie la cambió
     await DB.set('rules', S.rules); await DB.set('prices', S.prices); await DB.set('empresa', S.empresa);
     await DB.set('dataVersion', D.DATA_VERSION);
   }
@@ -220,7 +221,7 @@
     return s;
   }
   function barra(c, q) {
-    const parcial = c.pendientes.length > 0;
+    const parcial = c.incompleto;
     return '<div><span class="lb">Cobras' + (parcial ? ' (parcial)' : '') + '</span><b class="money">' + money(c.total) + '</b></div>' +
       '<div><span class="lb">Te queda</span><b class="money ok">' + money(c.queda) + '</b></div>' +
       (tab === 'enviar' ? '<button class="btn primary" data-act="pdf">PDF</button>' : '<button class="btn primary" data-act="tab" data-v="enviar">Proforma</button>') +
@@ -228,7 +229,7 @@
   }
   // resumen que solo se ve en la versión de computadora (al lado del 3D)
   function resumenPC(c) {
-    const cli = CALC.resumenCliente(c)[0], row = (n, m, ok) => '<div class="rr"><span>' + esc(n) + (ok === false ? ' <i>(falta precio)</i>' : '') + '</span><b class="money">' + money(m) + '</b></div>';
+    const cli = CALC.resumenCliente(c)[0], row = (n, m, ok) => '<div class="rr"><span>' + esc(n) + (ok === false ? ' <i>(incompleto)</i>' : '') + '</span><b class="money">' + money(m) + '</b></div>';
     return '<div class="dres"><div class="rh">Lo que ve el cliente</div>' + row(c.soloMano ? 'Solo mano de obra' : 'A todo costo', cli.monto, cli.completo) +
       '<div class="rh">Solo para ti</div>' + CALC.partidas(c).map(x => row(x.n.split(':')[0], x.monto, x.completo)).join('') +
       (c.matCliente ? row('Materiales que compra el cliente', c.matCliente) : '') + '</div>';
@@ -275,7 +276,7 @@
       det('fotos', 'Fotos', (q.fotos.croquis ? 'croquis ✓' : 'sin croquis') + ' · ' + (q.fotos.antes ? 'foto del lugar ✓' : 'sin foto del lugar'),
         '<div class="photos">' + photoBox('croquis', 'Croquis', 'Foto del dibujo con medidas', q.fotos.croquis, u[0]) + photoBox('antes', 'Foto del lugar', 'Queda como foto de antes', q.fotos.antes, u[1]) + '</div>');
   }
-  function ruleOrig(ids) { return ids.some(id => (S.rules.find(r => r.id === id) || {}).origen === 'ejemplo') ? 'ejemplo' : (ids.every(id => ['angel', 'propio'].includes((S.rules.find(r => r.id === id) || {}).origen)) ? 'propio' : 'expediente'); }
+  function ruleOrig(ids) { return ids.some(id => (S.rules.find(r => r.id === id) || {}).origen === 'vacio') ? 'vacio' : (ids.every(id => ['angel', 'propio'].includes((S.rules.find(r => r.id === id) || {}).origen)) ? 'propio' : 'expediente'); }
   function tabMaterial(q, c) {
     const grupos = [...new Set(c.lines.map(l => l.grupo))];
     const relRules = { mano: ['manoM2'].concat(q.piso > 1 ? ['fPiso' + q.piso] : []).concat(q.dif !== 'baja' ? [q.dif === 'media' ? 'fDifMedia' : 'fDifAlta'] : []), ayudante: ['jornal', 'm2Dia'], traslado: [q.trasZona === 'sr' ? 'trasSR' : 'trasLM'] };
@@ -289,13 +290,13 @@
     const partes = [['correas', 'Correas'], ['vigas', 'Vigas y tijerales']].concat(q.soporte === 'postes' ? [['postes', 'Postes']] : []);
     const tubosBox = det('tubos', 'Tubos de esta cotización', partes.map(([k, l]) => l + ' ' + corto(TB[k])).join(' · '),
       partes.map(([k, l]) => selTubo(k, l)).join('') + '<p class="muted small" style="margin:0">Elige la medida y el espesor que vas a usar. Cada uno tiene su precio.</p>');
-    return tubosBox + (falt.length ? '<div class="warn">Falta' + (falt.length === 1 ? '' : 'n') + ' el precio de ' + esc(falt.map(l => l.nombre).join(', ')) + '. Tócalo para ponerlo.</div>' : '') +
+    return tubosBox + (c.reglasFaltan.length ? '<a class="warn" href="#/ajustes" style="display:block;text-decoration:none;color:inherit">Falta llenar en Ajustes: ' + esc(c.reglasFaltan.map(x => x.nombre).join(', ')) + '. Tócalo para ponerlo.</a>' : '') + (falt.length ? '<div class="warn">Falta' + (falt.length === 1 ? '' : 'n') + ' el precio de ' + esc(falt.map(l => l.nombre).join(', ')) + '. Tócalo para ponerlo.</div>' : '') +
       '<div class="between" style="margin:2px 0 8px"><span class="muted">Material ' + money(c.materiales) + ' · ' + Math.round(c.kg) + ' kg de fierro</span><button class="linkb" data-act="verDet">' + (verDet ? 'Ocultar detalle' : 'Ver detalle') + '</button></div>' +
       '<div class="card tight list">' + grupos.map(g => '<div class="gh">' + esc(g) + '</div>' + c.lines.filter(l => l.grupo === g).map(l => {
-        const o = l.tipo === 'material' ? l.origen : (l.costo == null ? 'falta' : ruleOrig(relRules[l.tipo] || []));
-        const tapTo = l.tipo === 'material' ? '#/precios/' + l.id : '#/ajustes';
+        const o = l.sinDato ? 'vacio' : l.tipo === 'material' ? l.origen : (l.costo == null ? 'falta' : ruleOrig(relRules[l.tipo] || []));
+        const tapTo = l.tipo === 'material' && !l.sinDato ? '#/precios/' + l.id : '#/ajustes';
         return '<a class="it tap" href="' + tapTo + '" style="text-decoration:none;color:inherit"><div class="grow"><div class="nm">' + esc(l.nombre) + '</div><div class="ds">' + esc(l.cantTxt) + (verDet ? ' · ' + esc(l.detalle) : '') + '</div>' + (verDet ? '<div style="margin-top:6px">' + chip(o) + '</div>' : '') + '</div>' +
-          '<div class="rt">' + (l.costo == null ? '<span class="miss">Falta precio</span>' : '<span class="money">' + money(l.costo) + '</span>') + (verDet && l.tipo === 'material' && l.precio != null ? '<span class="small muted">' + money(l.precio) + ' / ' + esc(l.unidad) + '</span>' : '') + '</div></a>';
+          '<div class="rt">' + (l.costo == null ? '<span class="miss">' + (l.sinDato ? 'Falta dato' : 'Falta precio') + '</span>' : '<span class="money">' + money(l.costo) + '</span>') + (verDet && l.tipo === 'material' && l.precio != null ? '<span class="small muted">' + money(l.precio) + ' / ' + esc(l.unidad) + '</span>' : '') + '</div></a>';
       }).join('')).join('') + '</div>' +
       '<p class="muted small">Toca un material para cambiar su precio.</p>';
   }
@@ -307,13 +308,13 @@
     const de = ['mano de obra ' + money(c.mano)].concat(c.plantado ? ['plantado ' + money(c.plantado)] : []).concat(c.margenS > 0.005 ? ['margen ' + money(c.margenS)] : []).join(' + ');
     return '<div class="card">' +
       row('<b>Cobras</b>', '<b>' + money(c.total) + '</b>') +
-      row('Material', '− ' + money(c.materiales), 'neg', c.pendientes.some(l => l.tipo === 'material') ? 'Sin los materiales que no tienen precio' : '') +
+      row('Material', '− ' + money(c.materiales), 'neg', c.lines.some(l => l.tipo === 'material' && l.costo == null && !l.cliente) ? 'Sin los materiales que no tienen precio o dato' : '') +
       row('Ayudante', '− ' + money(c.ayud), 'neg', c.dias + (c.dias === 1 ? ' día' : ' días')) +
       (c.traslado ? row('Traslado', '− ' + money(c.traslado), 'neg') : '') +
       (q.factura ? row('IGV', '− ' + money(c.igv), 'neg', 'Se paga a SUNAT') : '') +
       '<div class="between" style="padding-top:10px"><b>Te queda</b><span class="big ok">' + money(c.queda) + '</span></div>' +
       '<div class="small muted" style="margin-top:4px">' + esc(de) + '. Solo lo ves tú: no sale en la proforma.</div></div>' +
-      '<div class="card">' + row('Adelanto al empezar (' + fmtP(c.adelantoP) + '%)', money(c.adelanto)) + row('Saldo al entregar', money(c.saldo)) +
+      '<div class="card">' + (c.adelanto == null ? row('Adelanto al empezar', '—', '', 'Falta llenar el adelanto en Ajustes') : row('Adelanto al empezar (' + fmtP(c.adelantoP) + '%)', money(c.adelanto)) + row('Saldo al entregar', money(c.saldo))) +
       '<label class="row" style="justify-content:space-between;cursor:pointer;padding-top:10px"><span><b>Con factura</b><br><span class="small muted">Suma IGV de ' + S.R.igv + '%</span></span><input type="checkbox" data-q="factura" ' + (q.factura ? 'checked' : '') + ' style="width:24px;height:24px"></label></div>' +
       '<p class="muted small">' + money(c.porM2) + ' por m² de planta. ' + (S.R.margen ? 'Incluye tu margen de ' + S.R.margen + '%.' : 'Sin margen: tu ganancia es tu mano de obra.') + ' El adelanto y el margen se cambian en Ajustes.</p>';
   }
@@ -340,12 +341,12 @@
     return '<div class="card">' + field('cliente', 'Cliente', q.cliente, { ph: 'Nombre del cliente' }) + field('telefono', 'Celular del cliente', q.telefono, { ph: '9 dígitos, para WhatsApp', type: 'tel' }) +
       field('lugar', 'Lugar de la obra', q.lugar, { ph: 'Distrito o dirección', cls: 'last' }) + '</div>' +
       '<div class="lbl">Tipo de cotización</div>' + seg('alcance', q.alcance || 'todo', [{ v: 'todo', l: 'A todo costo', s: 'con materiales' }, { v: 'mano', l: 'Solo mano de obra', s: 'el cliente compra' }]) +
-      (c.pendientes.length ? '<div class="warn">Faltan ' + c.pendientes.length + ' precios. La proforma saldrá como referencial.</div>' : '') +
+      (c.incompleto ? '<div class="warn">' + [c.pendientes.length ? (c.pendientes.length === 1 ? 'Falta 1 precio' : 'Faltan ' + c.pendientes.length + ' precios') : '', c.reglasFaltan.length ? (c.reglasFaltan.length === 1 ? 'falta 1 dato en Ajustes' : 'faltan ' + c.reglasFaltan.length + ' datos en Ajustes') : ''].filter(Boolean).join(' y ').replace(/^f/, 'F') + '. La proforma saldrá como referencial.</div>' : '') +
       '<div class="card"><div class="between" style="margin-bottom:4px"><span class="muted">Lo que ve el cliente</span><span class="chip">' + esc(q.codigo || 'nueva') + '</span></div>' +
       '<div class="between gr1"><span>' + esc(cli.n) + (cli.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(cli.monto) + '</span></div>' +
       (q.factura ? '<div class="between" style="padding-top:8px"><span class="muted">IGV ' + S.R.igv + '%</span><span class="money">' + money(c.igv) + '</span></div>' : '') +
       '<div class="between" style="padding-top:10px"><b>' + (q.factura ? 'Total' : 'Total sin IGV') + '</b><span class="big">' + money(c.total) + '</span></div>' +
-      '<div class="small muted" style="margin-top:4px">Adelanto ' + money(c.adelanto) + ' al empezar y saldo ' + money(c.saldo) + ' al entregar.</div></div>' +
+      (c.adelanto == null ? '' : '<div class="small muted" style="margin-top:4px">Adelanto ' + money(c.adelanto) + ' al empezar y saldo ' + money(c.saldo) + ' al entregar.</div>') + '</div>' +
       '<button class="btn primary block" data-act="wa" style="margin-bottom:10px">Enviar por WhatsApp</button>' +
       '<div class="btns" style="margin-bottom:12px"><button class="btn" data-act="pdf">PDF para el cliente</button>' + (canShareFiles() ? '<button class="btn" data-act="sharePdf">Compartir PDF</button>' : '') + '</div>' +
       det('interno', 'Solo para ti', 'Costo desglosado y lista de compra', parts.map(p => '<div class="between gr1"><span>' + esc(p.n) + (p.completo ? '' : ' <span class="miss">(parcial)</span>') + '</span><span class="money">' + money(p.monto) + '</span></div>').join('') +
@@ -411,7 +412,7 @@
     const phone = d.length === 9 && d[0] === '9' ? '51' + d : (d.length >= 11 ? d : '');
     const txt = 'Hola' + (q.cliente ? ' ' + q.cliente : '') + ', le envío la proforma ' + q.codigo + ' de ' + (S.empresa.nombre || 'nuestro taller') + ':\n\n' +
       window.SCPdf.descripcion(q, c) + '\n\n' + (q.factura ? 'Total con IGV: ' : 'Total: ') + money(c.total) + (q.factura ? '' : ' (sin IGV)') +
-      (c.pendientes.length ? '\n(Monto referencial: hay precios por confirmar.)' : '') + '\nAdelanto al empezar (' + fmtP(c.adelantoP) + '%): ' + money(c.adelanto) + '. Saldo al entregar: ' + money(c.saldo) + '.' + '\nVálida por ' + (S.R.validez || 15) + ' días.' + (q.notas ? '\n\n' + q.notas : '');
+      (c.incompleto ? '\n(Monto referencial: hay datos por confirmar.)' : '') + (c.adelanto == null ? '' : '\nAdelanto al empezar (' + fmtP(c.adelantoP) + '%): ' + money(c.adelanto) + '. Saldo al entregar: ' + money(c.saldo) + '.') + (c.validez ? '\nVálida por ' + c.validez + ' días.' : '') + (q.notas ? '\n\n' + q.notas : '');
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
   }
 
@@ -578,16 +579,16 @@
   // ---------- AJUSTES ----------
   function settings() {
     const e = S.empresa, grupos = [...new Set(S.rules.map(r => r.grupo))];
-    const ej = S.rules.filter(r => r.origen === 'ejemplo').length;
+    const ej = S.rules.filter(r => r.origen === 'vacio' && (r.value == null || r.value === '')).length;
     const vp = vistaPref();
     return top('Ajustes', 'Tu taller y cómo se calcula') + '<div class="cols"><div class="cmain">' +
       '<div class="card">' + [['nombre', 'Nombre comercial'], ['telefono', 'Teléfono'], ['direccion', 'Dirección']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('') +
       det('emp', 'Más datos del taller', 'RUC y frase al pie de la proforma', [['ruc', 'RUC'], ['pie', 'Frase al pie de la proforma']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('')) +
       '<p class="muted small">Se guardan solos y salen en cada proforma.</p></div>' +
-      '<h2 style="margin-top:18px">Reglas de cálculo</h2>' + (ej ? '<p class="muted small" style="margin-bottom:8px">' + ej + ' reglas tienen valores de ejemplo (marcadas). Cámbialas por las tuyas.</p>' : '') +
-      grupos.map(g => { const rs = S.rules.filter(r => r.grupo === g), n = rs.filter(r => r.origen === 'ejemplo').length;
-        return det('g-' + g, g, rs.length + (rs.length === 1 ? ' regla' : ' reglas') + (n ? ' · ' + n + ' de ejemplo' : ''), rs.map(r =>
-          '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div>' + (r.origen === 'ejemplo' ? '<div style="margin-top:4px">' + chip('ejemplo') + '</div>' : '') + '</div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('')); }).join('') +
+      '<h2 style="margin-top:18px">Reglas de cálculo</h2>' + (ej ? '<div class="warn" style="margin-bottom:8px">' + (ej === 1 ? 'Falta llenar 1 dato' : 'Faltan llenar ' + ej + ' datos') + ' (marcados). Mientras estén vacíos, la proforma sale como referencial.</div>' : '') +
+      grupos.map(g => { const rs = S.rules.filter(r => r.grupo === g), n = rs.filter(r => r.origen === 'vacio' && (r.value == null || r.value === '')).length;
+        return det('g-' + g, g, rs.length + (rs.length === 1 ? ' regla' : ' reglas') + (n ? ' · ' + n + ' por llenar' : ''), rs.map(r =>
+          '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div>' + (r.origen === 'vacio' && (r.value == null || r.value === '') ? '<div style="margin-top:4px">' + chip('vacio') + '</div>' : '') + '</div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('')); }).join('') +
       '</div><div class="cside">' + nubeCard() +
       '<div class="card"><b>Vista</b><p class="muted small" style="margin:2px 0 10px">Automática usa la versión de computadora en pantallas grandes y la de celular en el teléfono.</p>' +
       '<div class="seg">' + [['auto', 'Automática'], ['cel', 'Celular'], ['pc', 'Computadora']].map(o => '<button type="button" data-act="vista" data-v="' + o[0] + '" class="' + (vp === o[0] ? 'on' : '') + '" aria-pressed="' + (vp === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
@@ -596,7 +597,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.4 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.5 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
@@ -614,7 +615,8 @@
     const h = location.hash.replace(/^#\/?/, '').split('/');
     const r = h[0] || '';
     let html;
-    if (r === 'nueva') { if (!cur || cur.codigo) nuevaCot(); html = await editor(); }
+    if (puerta()) { cur = null; html = entrada(); }
+    else if (r === 'nueva') { if (!cur || cur.codigo) nuevaCot(); html = await editor(); }
     else if (r === 'cot' || r === 'editar') {
       const q = S.quotes.find(x => x.id === h[1]);
       if (!q) html = top('No encontrada', '', '#/') + '<div class="card empty">Esta cotización ya no existe.</div>' + nav('home');
@@ -625,7 +627,7 @@
     else if (r === 'ajustes') html = settings();
     else { cur = null; tab = 'medidas'; v3on = false; html = home(); }
     // en computadora el menú lateral está siempre a mano
-    if (esPC() && html.indexOf('<nav class="nav"') < 0) html += nav(r === 'precios' || r === 'leer' ? 'prices' : r === 'ajustes' ? 'set' : 'home');
+    if (!puerta() && esPC() && html.indexOf('<nav class="nav"') < 0) html += nav(r === 'precios' || r === 'leer' ? 'prices' : r === 'ajustes' ? 'set' : 'home');
     closeViewer();
     $app.innerHTML = html;
     if ((r === 'cot' || r === 'nueva') && v3on && cur) mount3d(cur);
@@ -699,7 +701,7 @@
       case 'resetRules': if (confirm('¿Volver todas las reglas a sus valores iniciales?')) { S.rules = D.RULES.map(r => ({ ...r })); await saveRules(); render(); toast('Reglas restauradas'); } break;
       case 'export': exportData(); break;
       case 'login': if (window.SCSync) SCSync.entrar(); break;
-      case 'logout': if (window.SCSync && confirm('¿Salir de tu cuenta de Google en este equipo? Los datos se quedan aquí y en la nube.')) await SCSync.salir(); break;
+      case 'logout': if (window.SCSync && confirm('¿Cerrar sesión en este equipo? Tus datos se quedan en la nube. Para volver a trabajar aquí tendrás que entrar con Google.')) await SCSync.salir(); break;
       case 'wipe': if (confirm('¿Borrar cotizaciones, fotos, precios y ajustes de este equipo? Haz antes una copia si la necesitas. Si entraste con Google, lo que está en la nube se queda y vuelve a bajar.')) { await DB.clearAll(); urls.clear(); cur = null; await load(); location.hash = '#/'; render(); toast('Datos borrados'); if (window.SCSync) SCSync.arrancar(); } break;
     }
   });
@@ -793,7 +795,7 @@
     const n = nube; if (!n.configurado) return '';
     const btnIn = '<button class="btn primary block" data-act="login">Entrar con Google</button>';
     let txt, btn = '';
-    if (n.estado === 'ok') { txt = 'Conectado como <b>' + esc(n.email) + '</b>. ' + (n.pendientes ? n.pendientes + (n.pendientes === 1 ? ' cambio' : ' cambios') + ' por subir; se suben solos con señal.' : 'Todo al día' + (n.ultima ? ' (' + hora(n.ultima) + ')' : '') + '.'); btn = '<button class="btn block" data-act="logout">Salir</button>'; }
+    if (n.estado === 'ok') { txt = 'Conectado como <b>' + esc(n.email) + '</b>. ' + (n.pendientes ? n.pendientes + (n.pendientes === 1 ? ' cambio' : ' cambios') + ' por subir; se suben solos con señal.' : 'Todo al día' + (n.ultima ? ' (' + hora(n.ultima) + ')' : '') + '.'); btn = '<button class="btn block" data-act="logout">Cerrar sesión</button>'; }
     else if (n.estado === 'sincronizando') txt = 'Sincronizando con la nube…';
     else if (n.estado === 'denegado') { txt = 'La cuenta <b>' + esc(n.error) + '</b> no tiene permiso. Entra con la cuenta de Gustavo o de Angel.'; btn = btnIn; }
     else if (n.estado === 'sinred') { txt = 'Sin internet. Sigues trabajando en este equipo y se sincroniza cuando vuelva la señal.'; btn = n.email ? '' : btnIn; }
@@ -801,6 +803,22 @@
     else if (n.estado === 'cargando') txt = 'Conectando…';
     else { txt = 'Entra con tu cuenta de Google para tener las mismas cotizaciones y precios en el celular y la computadora.'; btn = btnIn; }
     return '<div class="card"><b>Tus datos en todos tus equipos</b><p class="muted small" style="margin:4px 0 10px">' + txt + '</p>' + btn + '</div>';
+  }
+  // Con la nube configurada, nadie trabaja sin haber entrado con Google al menos una vez en este equipo
+  const puerta = () => !!(window.SC_FIREBASE && window.SCSync) && !SCSync.info().sesion;
+  function entrada() {
+    const n = nube;
+    let msg = '';
+    if (n.estado === 'denegado') msg = '<div class="warn">La cuenta <b>' + esc(n.error) + '</b> no tiene permiso para usar SoldaCot Pro. Entra con la cuenta de Gustavo o de Angel.</div>';
+    else if (n.estado === 'sinred' || (typeof navigator !== 'undefined' && navigator.onLine === false)) msg = '<div class="warn">Sin internet. La primera vez que entras en este equipo necesitas señal. Después funciona sin internet.</div>';
+    else if (n.estado === 'error') msg = '<div class="warn">No se pudo entrar (' + esc(n.error) + '). Inténtalo de nuevo.</div>';
+    else if (n.estado === 'sincronizando') msg = '<p class="muted">Entrando y juntando tus datos…</p>';
+    else if (n.error) msg = '<div class="warn">No se pudo entrar (' + esc(n.error) + '). Inténtalo de nuevo.</div>';
+    return '<div class="entrada"><div class="card" style="max-width:420px;margin:12vh auto 0;text-align:center;padding:28px 22px">' +
+      '<h1 style="margin:0 0 6px">SoldaCot Pro</h1><p class="muted" style="margin:0 0 18px">' + esc(S.empresa.nombre || 'Tu taller') + '</p>' +
+      '<p style="margin:0 0 18px">Entra con tu cuenta de Google para empezar. Así tus cotizaciones se guardan en la nube y las ves en el celular y la computadora.</p>' +
+      msg + '<button class="btn primary block" data-act="login"' + (n.estado === 'sincronizando' ? ' disabled' : '') + '>Entrar con Google</button>' +
+      '<p class="muted small" style="margin:14px 0 0">Solo pueden entrar las cuentas autorizadas del taller.</p></div></div>';
   }
   const nubeAviso = () => nube.configurado && (nube.estado === 'fuera' || nube.estado === 'denegado') ? '<a class="warn link" href="#/ajustes">Entra con Google para ver tus datos en el celular y la computadora. <b>Entrar</b></a>' : '';
   // llegó un cambio de otro equipo
@@ -839,6 +857,7 @@
     if (window.SCSync) SCSync.conectar({ cambio: remoto, estado: n => {
       const antes = nube; nube = n;
       const h = location.hash;
+      if (!!antes.sesion !== !!n.sesion || (puerta() && (antes.estado !== n.estado || antes.error !== n.error))) return repintar();
       if ((h === '#/ajustes' || h === '' || h === '#/' || h === '#') && (antes.estado !== n.estado || antes.pendientes !== n.pendientes || antes.email !== n.email)) repintar();
     } });
   }).catch(err => { $app.innerHTML = '<div class="card" style="margin-top:20px">No se pudo abrir el almacenamiento del navegador. Prueba en Chrome sin modo incógnito.<br><small>' + esc(err && err.message) + '</small></div>'; });

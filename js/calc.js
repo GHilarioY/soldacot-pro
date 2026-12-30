@@ -50,7 +50,25 @@
   const TUBOS = { correas: 'tubo21', vigas: 't4080', postes: 't50100' };
   const tubosDe = (q, M) => { const t = {}; Object.keys(TUBOS).forEach(k => { const id = (q.tubos || {})[k]; t[k] = id && M[id] ? id : TUBOS[k]; }); return t; };
 
-  function calcular(q, R, M) {
+  // Datos de Ajustes que la cotización necesita y que todavía están vacíos
+  const NOMBRES = { merma: 'Merma de fierro y calamina', pernosApoyo: 'Pernos de expansión por apoyo', manosZinc: 'Manos de zincromato',
+    manosEsm: 'Manos de esmalte de acabado', thinnerGal: 'Thinner por galón de pintura', kgSold: 'Fierro por kg de soldadura',
+    barrasDisco: 'Barras por disco de corte', fPiso2: 'Factor 2.º piso', fPiso3: 'Factor 3.er piso o más', fDifMedia: 'Factor dificultad media',
+    fDifAlta: 'Factor dificultad alta', adelanto: 'Adelanto al empezar', validez: 'Validez de la proforma', margen: 'Margen de ganancia' };
+  const vacio = x => x == null || x === '' || isNaN(+x);
+  function faltanDatos(q, R) {
+    const ids = ['merma', 'thinnerGal', 'kgSold', 'barrasDisco', 'manosZinc', 'adelanto', 'validez', 'margen'];
+    if (q.soporte === 'postes') ids.push('pernosApoyo');
+    if (q.pintura === 'acabado') ids.push('manosEsm');
+    if (+q.piso === 2) ids.push('fPiso2'); if (+q.piso >= 3) ids.push('fPiso3');
+    if (q.dif === 'media') ids.push('fDifMedia'); if (q.dif === 'alta') ids.push('fDifAlta');
+    return ids.filter(id => vacio(R[id])).map(id => ({ id, nombre: NOMBRES[id] || id }));
+  }
+
+  function calcular(q, R0, M) {
+    const reglasFaltan = faltanDatos(q, R0), sinDato = new Set(reglasFaltan.map(x => x.id));
+    // Lo vacío se calcula como 0 y la línea que depende de ello queda marcada "falta dato"
+    const R = { ...R0 }; sinDato.forEach(id => { R[id] = 0; });
     const TB = tubosDe(q, M);
     const L = +q.largo, A = +q.ancho, v = +q.vuelo, p = (+q.pend) / 100;
     const merma = 1 + (R.merma || 0) / 100;
@@ -99,13 +117,13 @@
     const porPlancha = q.cubierta === 'ondulada' ? R.porPlanchaOnd : R.porPlanchaTR5;
     const auto = planchas * porPlancha, cientos = ceil(auto / 100);
     const pernos = q.soporte === 'postes' ? nPostes * R.pernosApoyo : 0;
-    const sold = Math.max(1, ceil(kg / R.kgSold));
-    const discos = Math.max(1, ceil((bC + bV + bP) / R.barrasDisco));
+    const sold = R.kgSold ? Math.max(1, ceil(kg / R.kgSold)) : 0;
+    const discos = R.barrasDisco ? Math.max(1, ceil((bC + bV + bP) / R.barrasDisco)) : 0;
     const mD = M.disc || {}, cajas = mD.porCaja ? ceil(discos / mD.porCaja) : discos;
     const cumbM = aguas === 2 ? largoT : 0;
     const canalM = q.canaleta === 'si' ? +q.canalM : 0;
 
-    const fP = [1, R.fPiso2, R.fPiso3][(+q.piso || 1) - 1];
+    const fP = [1, R.fPiso2, R.fPiso3][Math.min(3, +q.piso || 1) - 1];
     const fD = { baja: 1, media: R.fDifMedia, alta: R.fDifAlta }[q.dif] || 1;
     const mano = areaCub * R.manoM2 * fP * fD;
     const dias = ceil(areaCub / R.m2Dia);
@@ -119,36 +137,43 @@
     const lines = [];
     const k = x => Math.round(x);
     const f2 = x => (+x).toFixed(2);
-    const mat = (grupo, id, cant, cantTxt, detalle) => {
-      const m = M[id] || {};
+    // necesita: datos de Ajustes de los que depende la línea; si alguno está vacío, la línea no tiene monto
+    const falta = ids => ids.filter(id => sinDato.has(id)).map(id => NOMBRES[id]);
+    const mat = (grupo, id, cant, cantTxt, detalle, necesita) => {
+      const m = M[id] || {}, fd = falta(necesita || []);
+      if (fd.length) { lines.push({ grupo, id, nombre: m.nombre || id, cant: 0, cantTxt: 'Falta llenar en Ajustes: ' + fd.join(', '), detalle: '', unidad: m.unidad, precio: m.precio, costo: null, origen: 'vacio', tipo: 'material', sinDato: fd }); return; }
       const costo = m.precio == null ? null : cant * m.precio;
       lines.push({ grupo, id, nombre: m.nombre || id, cant, cantTxt, detalle, unidad: m.unidad, precio: m.precio, costo, origen: m.precio == null ? 'falta' : m.origen, tipo: 'material' });
     };
-    const srv = (grupo, nombre, cantTxt, detalle, costo, origen, tipo) => lines.push({ grupo, nombre, cantTxt, detalle, costo, origen, tipo });
+    const srv = (grupo, nombre, cantTxt, detalle, costo, origen, tipo, necesita) => {
+      const fd = falta(necesita || []);
+      lines.push(fd.length ? { grupo, nombre, cantTxt: 'Falta llenar en Ajustes: ' + fd.join(', '), detalle: '', costo: null, origen: 'vacio', tipo, sinDato: fd } : { grupo, nombre, cantTxt, detalle, costo, origen, tipo });
+    };
+    const M_ = ['merma'];
 
     const E = 'Estructura', C = 'Cobertura', F = 'Fijación', PC = 'Pintura y consumibles', MO = 'Mano de obra y traslado';
-    mat(E, TB.correas, bC, bC + ' barras', 'Correas · ' + f2(mCorreas) + ' m · ' + k(kgC) + ' kg · cada ' + R.sepCorreas + ' m');
-    mat(E, TB.vigas, bV, bV + ' barras', 'Vigas y tijerales · ' + nVigas + ' ejes cada ' + R.sepVigas + ' m · ' + k(kgV) + ' kg');
-    if (nPostes > 0) mat(E, TB.postes, bP, bP + ' barras', nPostes + ' postes · ' + (subida > 0 ? altBaja + ' a ' + f2(altBaja + subida) + ' m de alto' : altBaja + ' m de alto') + ' · ' + k(kgP) + ' kg');
+    mat(E, TB.correas, bC, bC + ' barras', 'Correas · ' + f2(mCorreas) + ' m · ' + k(kgC) + ' kg · cada ' + R.sepCorreas + ' m', M_);
+    mat(E, TB.vigas, bV, bV + ' barras', 'Vigas y tijerales · ' + nVigas + ' ejes cada ' + R.sepVigas + ' m · ' + k(kgV) + ' kg', M_);
+    if (nPostes > 0) mat(E, TB.postes, bP, bP + ' barras', nPostes + ' postes · ' + (subida > 0 ? altBaja + ' a ' + f2(altBaja + subida) + ' m de alto' : altBaja + ' m de alto') + ' · ' + k(kgP) + ' kg', M_);
     if (apoyos > 0) mat(E, 'apoyo', apoyos, apoyos + ' placas', 'Apoyo de vigas en columnas existentes');
     const cubId = q.cubierta === 'ondulada' ? 'cal' : 'tr5', mCub = M[cubId] || {};
     if (mCub.anchoHoja) {
       const hojas = ceil(largoT / util.w) * aguas, m2 = hojas * faldon * mCub.anchoHoja * merma;
-      mat(C, cubId, m2, hojas + ' hojas de ' + f2(faldon) + ' m (' + f2(m2) + ' m²)', 'A medida · cubre ' + f2(areaCub) + ' m² · ancho útil ' + util.w + ' m · merma ' + R.merma + '%');
+      mat(C, cubId, m2, hojas + ' hojas de ' + f2(faldon) + ' m (' + f2(m2) + ' m²)', 'A medida · cubre ' + f2(areaCub) + ' m² · ancho útil ' + util.w + ' m · merma ' + R.merma + '%', M_);
     }
-    else mat(C, cubId, planchas, planchas + ' planchas', 'Cubre ' + f2(areaCub) + ' m² · ancho útil ' + util.w + ' m · merma ' + R.merma + '%');
+    else mat(C, cubId, planchas, planchas + ' planchas', 'Cubre ' + f2(areaCub) + ' m² · ancho útil ' + util.w + ' m · merma ' + R.merma + '%', M_);
     const piezas = (id, m) => { const pz = (M[id] || {}).pieza; return pz ? [ceil(m / pz), ceil(m / pz) + ' piezas de ' + pz + ' m (' + f2(m) + ' m)'] : [m, f2(m) + ' m']; };
     if (cumbM > 0) { const x = piezas('cumb', cumbM); mat(C, 'cumb', x[0], x[1], 'A lo largo de la cumbrera'); }
     if (canalM > 0) { const x = piezas('canal', canalM); mat(C, 'canal', x[0], x[1], 'Medida del croquis'); }
     mat(F, 'auto', cientos, auto + ' und (' + cientos + ' cientos)', porPlancha + ' por plancha');
-    if (pernos > 0) mat(F, 'perno', pernos, pernos + ' und', R.pernosApoyo + ' por poste');
-    if ((M.zinc || {}).unidad === 'galón') mat(PC, 'zinc', galZinc, f2(galZinc) + ' gal', f2(areaMetal) + ' m² de fierro · ' + R.manosZinc + ' mano · rinde ' + R.rendZinc + ' m²/gal');
-    else mat(PC, 'zinc', quarts, quarts + ' × ¼ gal', f2(areaMetal) + ' m² de fierro · ' + R.manosZinc + ' mano · rinde ' + R.rendZinc + ' m²/gal');
-    if (galEsm > 0) mat(PC, 'esm', galEsm, f2(galEsm) + ' gal', R.manosEsm + ' manos · rinde ' + R.rendEsm + ' m²/gal');
-    mat(PC, 'thin', thinner, f2(thinner) + ' gal', R.thinnerGal + ' gal por galón de pintura');
-    mat(PC, 'sold', sold, sold + ' kg', '1 kg por cada ' + R.kgSold + ' kg de fierro · total ' + k(kg) + ' kg');
-    mat(PC, 'disc', cajas, mD.porCaja ? cajas + (cajas === 1 ? ' caja' : ' cajas') + ' de ' + mD.porCaja : discos + ' und', discos + ' discos · 1 por cada ' + R.barrasDisco + ' barras');
-    srv(MO, 'Mano de obra', f2(areaCub) + ' m² × S/ ' + R.manoM2, 'Piso ×' + f2(fP) + ' · dificultad ×' + f2(fD), mano, 'regla', 'mano');
+    if (pernos > 0 || sinDato.has('pernosApoyo') && q.soporte === 'postes') mat(F, 'perno', pernos, pernos + ' und', R.pernosApoyo + ' por poste', ['pernosApoyo']);
+    if ((M.zinc || {}).unidad === 'galón') mat(PC, 'zinc', galZinc, f2(galZinc) + ' gal', f2(areaMetal) + ' m² de fierro · ' + R.manosZinc + ' mano · rinde ' + R.rendZinc + ' m²/gal', ['manosZinc']);
+    else mat(PC, 'zinc', quarts, quarts + ' × ¼ gal', f2(areaMetal) + ' m² de fierro · ' + R.manosZinc + ' mano · rinde ' + R.rendZinc + ' m²/gal', ['manosZinc']);
+    if (galEsm > 0 || sinDato.has('manosEsm')) mat(PC, 'esm', galEsm, f2(galEsm) + ' gal', R.manosEsm + ' manos · rinde ' + R.rendEsm + ' m²/gal', ['manosEsm']);
+    mat(PC, 'thin', thinner, f2(thinner) + ' gal', R.thinnerGal + ' gal por galón de pintura', ['thinnerGal', 'manosZinc']);
+    mat(PC, 'sold', sold, sold + ' kg', '1 kg por cada ' + R.kgSold + ' kg de fierro · total ' + k(kg) + ' kg', ['kgSold']);
+    mat(PC, 'disc', cajas, mD.porCaja ? cajas + (cajas === 1 ? ' caja' : ' cajas') + ' de ' + mD.porCaja : discos + ' und', discos + ' discos · 1 por cada ' + R.barrasDisco + ' barras', ['barrasDisco']);
+    srv(MO, 'Mano de obra', f2(areaCub) + ' m² × S/ ' + R.manoM2, 'Piso ×' + f2(fP) + ' · dificultad ×' + f2(fD), mano, 'regla', 'mano', ['fPiso2', 'fPiso3', 'fDifMedia', 'fDifAlta']);
     if (nPostes > 0) srv(MO, 'Plantado de postes', nPostes + ' postes × S/ ' + R.plantarPoste, 'Excavar, plantar y nivelar', plantado, 'regla', 'mano');
     srv(MO, 'Ayudante', dias + ' días × S/ ' + R.jornal, R.m2Dia + ' m² por día', ayud, 'regla', 'ayudante');
     srv(MO, 'Traslado', trasTxt, zona === 'otro' && traslado == null ? 'Escribe el monto en el paso 1' : 'Ida y vuelta', traslado, traslado == null ? 'falta' : 'regla', 'traslado');
@@ -161,7 +186,9 @@
     const materiales = sum(lines.filter(l => l.tipo === 'material' && cobra(l)));
     const matCliente = sum(lines.filter(l => l.cliente));
     const conocido = sum(lines.filter(cobra));
-    const pendientes = lines.filter(l => l.costo == null && cobra(l));
+    const pendientes = lines.filter(l => l.costo == null && !l.sinDato && cobra(l));
+    const sinDatoL = lines.filter(l => l.sinDato && cobra(l));
+    const incompleto = pendientes.length > 0 || reglasFaltan.length > 0;
     const margenF = 1 + (R.margen || 0) / 100;
     const subtotal = conocido * margenF;
     const igv = q.factura ? subtotal * (R.igv || 0) / 100 : 0;
@@ -169,15 +196,16 @@
     // Lo que le queda al maestro: su mano de obra, el plantado y el margen. Lo demás se va en material, ayudante, traslado e IGV.
     const margenS = subtotal - conocido;
     const queda = mano + plantado + margenS;
-    const adelantoP = R.adelanto == null ? 50 : +R.adelanto;
-    const adelanto = total * adelantoP / 100, saldo = total - adelanto;
+    const adelantoP = sinDato.has('adelanto') ? null : +R.adelanto;
+    const adelanto = adelantoP == null ? null : total * adelantoP / 100, saldo = adelanto == null ? null : total - adelanto;
+    const validez = sinDato.has('validez') ? null : +R.validez;
     const cortes = perfiles.filter(p => p.piezas.length).map(p => ({ ...p, nombre: (M[p.id] || {}).nombre || p.id }));
 
     return {
       aguas, faldon, largoT, areaPlanta, areaCub, planchas, nCorreas, mCorreas, bC, nVigas, bV, nPostes, bP, apoyos,
       kgC, kgV, kgP, kg, areaMetal, quarts, galEsm, thinner, porPlancha, auto, cientos, pernos, sold, discos, cumbM, canalM,
       fP, fD, mano, plantado, mPostes, dias, ayud, traslado, lines, materiales, conocido, pendientes, margenF, subtotal, igv, total,
-      margenS, queda, adelantoP, adelanto, saldo, cortes, soloMano, matCliente,
+      margenS, queda, adelantoP, adelanto, saldo, validez, cortes, soloMano, matCliente, reglasFaltan, sinDatoL, incompleto,
       porM2: areaPlanta > 0 ? subtotal / areaPlanta : 0
     };
   }
@@ -189,7 +217,7 @@
     const sp = arr => arr.reduce((t, l) => t + (l.costo || 0), 0) * c.margenF;
     const mats = g(l => l.tipo === 'material' && !l.cliente);
     const out = (c.soloMano ? [] : [{ n: 'Materiales: estructura metálica, cobertura, fijación, pintura y consumibles', monto: sp(mats), completo: s(mats) != null }]).concat([
-      { n: 'Fabricación e instalación (mano de obra)', monto: sp(g(l => l.tipo === 'mano')), completo: true },
+      { n: 'Fabricación e instalación (mano de obra)', monto: sp(g(l => l.tipo === 'mano')), completo: s(g(l => l.tipo === 'mano')) != null },
       { n: 'Ayudante', monto: sp(g(l => l.tipo === 'ayudante')), completo: true }
     ]);
     const tr = g(l => l.tipo === 'traslado')[0];
@@ -201,10 +229,10 @@
   function resumenCliente(c) {
     const n = c.soloMano ? 'Fabricación e instalación del techo (mano de obra), con ayudante y traslado. Los materiales los compra el cliente.'
       : 'Techo completo a todo costo: materiales, fabricación e instalación, con ayudante y traslado.';
-    return [{ n, monto: c.subtotal, completo: !c.pendientes.length }];
+    return [{ n, monto: c.subtotal, completo: !c.incompleto }];
   }
 
-  const api = { calcular, partidas, resumenCliente, cortar, tubosDe, TUBOS };
+  const api = { calcular, partidas, resumenCliente, cortar, tubosDe, faltanDatos, NOMBRES, TUBOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -247,3 +247,4 @@ html.desk .plist .it:nth-child(odd) { border-right: 1px solid var(--line); }
 html.desk .plist .empty { grid-column: 1 / -1; }
 html.desk .list .it.tap:hover { background: #FAFBFC; }
 @media (min-width: 1500px) { html.desk .cols { grid-template-columns: minmax(0, 1fr) 420px; } }
+html.desk #app:has(> .entrada){margin-left:auto;margin-right:auto}

@@ -43,7 +43,7 @@
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); color(soft);
     txt('N.º ' + q.codigo, W - M, y + 12, { align: 'right' });
     txt('Fecha: ' + fecha(q.creado), W - M, y + 16.5, { align: 'right' });
-    txt('Válida por ' + (R.validez || 15) + ' días', W - M, y + 21, { align: 'right' });
+    if (c.validez) txt('Válida por ' + c.validez + ' días', W - M, y + 21, { align: 'right' });
     y += Math.max(26, 14 + datos.length * 4.5);
     doc.setDrawColor(line[0], line[1], line[2]); doc.setLineWidth(0.4); doc.line(M, y, W - M, y); y += 7;
 
@@ -52,10 +52,10 @@
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(140, 50, 30);
       txt('Solo para el taller: no entregar al cliente.', M + 3, y + 0.8); y += 9;
     }
-    if (c.pendientes.length) {
+    if (c.incompleto) {
       doc.setFillColor(251, 241, 222); doc.roundedRect(M, y - 4.5, CW, 8, 1.5, 1.5, 'F');
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(122, 79, 5);
-      txt('Proforma referencial: hay precios por confirmar. El monto final puede variar.', M + 3, y + 0.8); y += 9;
+      txt('Proforma referencial: hay datos o precios por confirmar. El monto final puede variar.', M + 3, y + 0.8); y += 9;
     }
 
     // Cliente
@@ -82,7 +82,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); color(ink); txt('Descripción', M + 2, y); txt('Monto', W - M - 2, y, { align: 'right' }); y += 7;
     doc.setFont('helvetica', 'normal');
     partidas.forEach(p => {
-      const pl = doc.splitTextToSize(clean(p.n + (p.completo ? '' : ' (incluye precios por confirmar)')), CW - 40);
+      const pl = doc.splitTextToSize(clean(p.n + (p.completo ? '' : ' (incluye datos por confirmar)')), CW - 40);
       ensure(pl.length * 4.6 + 3);
       doc.text(pl, M + 2, y); txt(money(p.monto), W - M - 2, y, { align: 'right' });
       y += pl.length * 4.6 + 1.5; doc.setDrawColor(line[0], line[1], line[2]); doc.line(M, y - 1, W - M, y - 1); y += 3;
