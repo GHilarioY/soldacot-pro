@@ -597,7 +597,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.5 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.5.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
@@ -806,18 +806,30 @@
   }
   // Con la nube configurada, nadie trabaja sin haber entrado con Google al menos una vez en este equipo
   const puerta = () => !!(window.SC_FIREBASE && window.SCSync) && !SCSync.info().sesion;
+  function errorEntrada(c) {
+    const m = {
+      'listo-de-nuevo': 'Listo. Toca otra vez <b>Entrar con Google</b>.',
+      'auth/popup-blocked': 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes para este sitio (ícono a la derecha de la barra de direcciones) y vuelve a tocar <b>Entrar con Google</b>.',
+      'auth/network-request-failed': 'No hay conexión con Google. Revisa tu internet y vuelve a intentar.',
+      'auth/unauthorized-domain': 'Este sitio no está autorizado en Firebase. En Authentication › Configuración › Dominios autorizados agrega ghilarioy.github.io.',
+      'auth/operation-not-allowed': 'El ingreso con Google no está activado en Firebase (Authentication › Método de acceso › Google).',
+      'auth/web-storage-unsupported': 'El navegador no deja guardar la sesión. Prueba en Chrome normal, no en modo incógnito.',
+      'auth/operation-not-supported-in-environment': 'Este navegador no permite entrar con Google. Prueba en Chrome.'
+    };
+    return m[c] || 'No se pudo entrar (' + esc(c) + '). Recarga la página y vuelve a intentar. Si sigue, prueba en Chrome sin modo incógnito.';
+  }
   function entrada() {
     const n = nube;
     let msg = '';
     if (n.estado === 'denegado') msg = '<div class="warn">La cuenta <b>' + esc(n.error) + '</b> no tiene permiso para usar SoldaCot Pro. Entra con la cuenta de Gustavo o de Angel.</div>';
     else if (n.estado === 'sinred' || (typeof navigator !== 'undefined' && navigator.onLine === false)) msg = '<div class="warn">Sin internet. La primera vez que entras en este equipo necesitas señal. Después funciona sin internet.</div>';
-    else if (n.estado === 'error') msg = '<div class="warn">No se pudo entrar (' + esc(n.error) + '). Inténtalo de nuevo.</div>';
     else if (n.estado === 'sincronizando') msg = '<p class="muted">Entrando y juntando tus datos…</p>';
-    else if (n.error) msg = '<div class="warn">No se pudo entrar (' + esc(n.error) + '). Inténtalo de nuevo.</div>';
+    else if (n.estado === 'cargando') msg = '<p class="muted">Preparando el ingreso…</p>';
+    else if (n.error) msg = '<div class="warn">' + errorEntrada(n.error) + '</div>';
     return '<div class="entrada"><div class="card" style="max-width:420px;margin:12vh auto 0;text-align:center;padding:28px 22px">' +
       '<h1 style="margin:0 0 6px">SoldaCot Pro</h1><p class="muted" style="margin:0 0 18px">' + esc(S.empresa.nombre || 'Tu taller') + '</p>' +
       '<p style="margin:0 0 18px">Entra con tu cuenta de Google para empezar. Así tus cotizaciones se guardan en la nube y las ves en el celular y la computadora.</p>' +
-      msg + '<button class="btn primary block" data-act="login"' + (n.estado === 'sincronizando' ? ' disabled' : '') + '>Entrar con Google</button>' +
+      msg + '<button class="btn primary block" data-act="login"' + (n.estado === 'sincronizando' || n.estado === 'cargando' ? ' disabled' : '') + '>Entrar con Google</button>' +
       '<p class="muted small" style="margin:14px 0 0">Solo pueden entrar las cuentas autorizadas del taller.</p></div></div>';
   }
   const nubeAviso = () => nube.configurado && (nube.estado === 'fuera' || nube.estado === 'denegado') ? '<a class="warn link" href="#/ajustes">Entra con Google para ver tus datos en el celular y la computadora. <b>Entrar</b></a>' : '';

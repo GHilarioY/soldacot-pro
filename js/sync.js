@@ -222,8 +222,13 @@
     });
     return sdkP;
   }
-  async function conectar(cb) {
+  let conP = null;
+  function conectar(cb) {
     onCambio = cb.cambio || onCambio; onEstado = cb.estado || onEstado;
+    if (!conP) conP = iniciar();
+    return conP;
+  }
+  async function iniciar() {
     if (!CFG) { st.estado = 'sinconfig'; avisar(); return; }
     try {
       F = await sdk();
@@ -231,24 +236,30 @@
       auth = F.getAuth(app);
       try { fs = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
       catch (e) { fs = F.initializeFirestore(app, {}); }
-      F.getRedirectResult(auth).catch(e => { st.error = e && e.code || ''; avisar(); });
       F.onAuthStateChanged(auth, u => {
         if (u) alEntrar(u);
         else { sesion++; parar(); st.email = ''; if (st.estado !== 'denegado') st.estado = 'fuera'; avisar(); }
       });
-    } catch (e) { st.estado = 'sinred'; st.error = e && e.message || ''; avisar(); }
+    } catch (e) { conP = null; st.estado = 'sinred'; st.error = e && e.message || ''; avisar(); return; }
     root.addEventListener('online', () => { if (auth && auth.currentUser && st.estado !== 'ok') alEntrar(auth.currentUser); else if (listo()) subirPendientes(); });
   }
+  // Se entra con la ventana de Google (popup). El ingreso por redirección no funciona en este sitio:
+  // el navegador separa el almacenamiento de github.io y de firebaseapp.com y se pierde el estado.
   async function entrar() {
     if (!CFG) return;
-    if (!auth) await conectar({});
+    if (!auth) {
+      // la primera vez la librería aún carga: se espera y se pide tocar de nuevo (el navegador bloquea la ventana si no viene del toque)
+      await conectar({});
+      if (!auth) return;
+      st.error = 'listo-de-nuevo'; avisar(); return;
+    }
     denegado = ''; st.error = '';
+    if (st.estado === 'denegado') st.estado = 'fuera';
     const p = new F.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
     try { await F.signInWithPopup(auth, p); }
     catch (e) {
-      const c = e && e.code;
-      if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-environment' || c === 'auth/web-storage-unsupported') return F.signInWithRedirect(auth, p);
-      if (c !== 'auth/popup-closed-by-user' && c !== 'auth/cancelled-popup-request') { st.error = c || 'error'; avisar(); }
+      const c = (e && e.code) || 'error';
+      if (c !== 'auth/popup-closed-by-user' && c !== 'auth/cancelled-popup-request') { st.error = c; avisar(); }
     }
   }
   async function salir() { if (auth) await F.signOut(auth); denegado = ''; st.estado = 'fuera'; avisar(); }
