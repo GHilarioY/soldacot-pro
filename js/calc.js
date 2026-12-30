@@ -46,7 +46,12 @@
   }
 
   // R: { id: valor }  ·  M: { id: { nombre, unidad, kgm, perim, precio (o null), origen } }
+  // Tubo elegido para cada parte del techo (si el elegido ya no existe, el de siempre)
+  const TUBOS = { correas: 'tubo21', vigas: 't4080', postes: 't50100' };
+  const tubosDe = (q, M) => { const t = {}; Object.keys(TUBOS).forEach(k => { const id = (q.tubos || {})[k]; t[k] = id && M[id] ? id : TUBOS[k]; }); return t; };
+
   function calcular(q, R, M) {
+    const TB = tubosDe(q, M);
     const L = +q.largo, A = +q.ancho, v = +q.vuelo, p = (+q.pend) / 100;
     const merma = 1 + (R.merma || 0) / 100;
     const aguas = q.tipo === 'una' ? 1 : 2;
@@ -73,7 +78,7 @@
     const pzC = rep(nCorreas, largoT, 'Correa');
     const pzV = rep(nVigas * aguas, faldon, aguas === 2 ? 'Viga de faldón (tijeral)' : 'Viga').concat(aguas === 2 ? rep(nVigas, A, 'Tirante del tijeral') : []);
     const pzP = aguas === 1 ? rep(Math.ceil(nPostes / 2), altBaja, 'Poste lado bajo').concat(rep(Math.floor(nPostes / 2), altBaja + subida, 'Poste lado alto')) : rep(nPostes, altBaja, 'Poste');
-    const perfiles = [['tubo21', pzC, true], ['t4080', pzV, true], ['t50100', pzP, false]].map(([id, pz, conMerma]) => {
+    const perfiles = [[TB.correas, pzC, true], [TB.vigas, pzV, true], [TB.postes, pzP, false]].map(([id, pz, conMerma]) => {
       const c = cortar(pz), m = pz.reduce((t, p) => t + p.largo, 0);
       const compra = pz.length ? Math.max(c.nBarras, conMerma ? ceil(m * merma / BARRA) : 0) : 0;
       return { id, piezas: agrupar(pz), metros: m, ...c, compra, reserva: compra - c.nBarras };
@@ -81,7 +86,7 @@
     const bC = perfiles[0].compra, bV = perfiles[1].compra, bP = perfiles[2].compra;
     const apoyos = q.soporte === 'columnas' ? nVigas * 2 : 0;
 
-    const mC = M.tubo21 || {}, mV = M.t4080 || {}, mP = M.t50100 || {};
+    const mC = M[TB.correas] || {}, mV = M[TB.vigas] || {}, mP = M[TB.postes] || {};
     const kgC = bC * 6 * (mC.kgm || 0), kgV = bV * 6 * (mV.kgm || 0), kgP = bP * 6 * (mP.kgm || 0);
     const kg = kgC + kgV + kgP;
     const areaMetal = bC * 6 * (mC.perim || 0) + bV * 6 * (mV.perim || 0) + bP * 6 * (mP.perim || 0);
@@ -122,9 +127,9 @@
     const srv = (grupo, nombre, cantTxt, detalle, costo, origen, tipo) => lines.push({ grupo, nombre, cantTxt, detalle, costo, origen, tipo });
 
     const E = 'Estructura', C = 'Cobertura', F = 'Fijación', PC = 'Pintura y consumibles', MO = 'Mano de obra y traslado';
-    mat(E, 'tubo21', bC, bC + ' barras', 'Correas · ' + f2(mCorreas) + ' m · ' + k(kgC) + ' kg · cada ' + R.sepCorreas + ' m');
-    mat(E, 't4080', bV, bV + ' barras', 'Vigas y tijerales · ' + nVigas + ' ejes cada ' + R.sepVigas + ' m · ' + k(kgV) + ' kg');
-    if (nPostes > 0) mat(E, 't50100', bP, bP + ' barras', nPostes + ' postes · ' + (subida > 0 ? altBaja + ' a ' + f2(altBaja + subida) + ' m de alto' : altBaja + ' m de alto') + ' · ' + k(kgP) + ' kg');
+    mat(E, TB.correas, bC, bC + ' barras', 'Correas · ' + f2(mCorreas) + ' m · ' + k(kgC) + ' kg · cada ' + R.sepCorreas + ' m');
+    mat(E, TB.vigas, bV, bV + ' barras', 'Vigas y tijerales · ' + nVigas + ' ejes cada ' + R.sepVigas + ' m · ' + k(kgV) + ' kg');
+    if (nPostes > 0) mat(E, TB.postes, bP, bP + ' barras', nPostes + ' postes · ' + (subida > 0 ? altBaja + ' a ' + f2(altBaja + subida) + ' m de alto' : altBaja + ' m de alto') + ' · ' + k(kgP) + ' kg');
     if (apoyos > 0) mat(E, 'apoyo', apoyos, apoyos + ' placas', 'Apoyo de vigas en columnas existentes');
     const cubId = q.cubierta === 'ondulada' ? 'cal' : 'tr5', mCub = M[cubId] || {};
     if (mCub.anchoHoja) {
@@ -148,10 +153,15 @@
     srv(MO, 'Ayudante', dias + ' días × S/ ' + R.jornal, R.m2Dia + ' m² por día', ayud, 'regla', 'ayudante');
     srv(MO, 'Traslado', trasTxt, zona === 'otro' && traslado == null ? 'Escribe el monto en el paso 1' : 'Ida y vuelta', traslado, traslado == null ? 'falta' : 'regla', 'traslado');
 
+    // Solo mano de obra: el cliente compra los materiales; se listan, pero no se cobran
+    const soloMano = q.alcance === 'mano';
+    if (soloMano) lines.forEach(l => { if (l.tipo === 'material') l.cliente = true; });
+    const cobra = l => !l.cliente;
     const sum = (arr) => arr.reduce((t, l) => t + (l.costo || 0), 0);
-    const materiales = sum(lines.filter(l => l.tipo === 'material'));
-    const conocido = sum(lines);
-    const pendientes = lines.filter(l => l.costo == null);
+    const materiales = sum(lines.filter(l => l.tipo === 'material' && cobra(l)));
+    const matCliente = sum(lines.filter(l => l.cliente));
+    const conocido = sum(lines.filter(cobra));
+    const pendientes = lines.filter(l => l.costo == null && cobra(l));
     const margenF = 1 + (R.margen || 0) / 100;
     const subtotal = conocido * margenF;
     const igv = q.factura ? subtotal * (R.igv || 0) / 100 : 0;
@@ -167,7 +177,7 @@
       aguas, faldon, largoT, areaPlanta, areaCub, planchas, nCorreas, mCorreas, bC, nVigas, bV, nPostes, bP, apoyos,
       kgC, kgV, kgP, kg, areaMetal, quarts, galEsm, thinner, porPlancha, auto, cientos, pernos, sold, discos, cumbM, canalM,
       fP, fD, mano, plantado, mPostes, dias, ayud, traslado, lines, materiales, conocido, pendientes, margenF, subtotal, igv, total,
-      margenS, queda, adelantoP, adelanto, saldo, cortes,
+      margenS, queda, adelantoP, adelanto, saldo, cortes, soloMano, matCliente,
       porM2: areaPlanta > 0 ? subtotal / areaPlanta : 0
     };
   }
@@ -177,18 +187,24 @@
     const g = (fn) => c.lines.filter(fn);
     const s = arr => arr.some(l => l.costo == null) ? null : arr.reduce((t, l) => t + l.costo, 0) * c.margenF;
     const sp = arr => arr.reduce((t, l) => t + (l.costo || 0), 0) * c.margenF;
-    const mats = g(l => l.tipo === 'material');
-    const out = [
-      { n: 'Materiales: estructura metálica, cobertura, fijación, pintura y consumibles', monto: sp(mats), completo: s(mats) != null },
+    const mats = g(l => l.tipo === 'material' && !l.cliente);
+    const out = (c.soloMano ? [] : [{ n: 'Materiales: estructura metálica, cobertura, fijación, pintura y consumibles', monto: sp(mats), completo: s(mats) != null }]).concat([
       { n: 'Fabricación e instalación (mano de obra)', monto: sp(g(l => l.tipo === 'mano')), completo: true },
       { n: 'Ayudante', monto: sp(g(l => l.tipo === 'ayudante')), completo: true }
-    ];
+    ]);
     const tr = g(l => l.tipo === 'traslado')[0];
     if (tr && (tr.costo || 0) > 0) out.push({ n: 'Traslado', monto: tr.costo * c.margenF, completo: true });
     return out;
   }
 
-  const api = { calcular, partidas, cortar };
+  // Lo que ve el cliente: un solo monto (el detalle queda para el maestro)
+  function resumenCliente(c) {
+    const n = c.soloMano ? 'Fabricación e instalación del techo (mano de obra), con ayudante y traslado. Los materiales los compra el cliente.'
+      : 'Techo completo a todo costo: materiales, fabricación e instalación, con ayudante y traslado.';
+    return [{ n, monto: c.subtotal, completo: !c.pendientes.length }];
+  }
+
+  const api = { calcular, partidas, resumenCliente, cortar, tubosDe, TUBOS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCCalc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

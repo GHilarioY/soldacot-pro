@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  const DATA_VERSION = 3;
+  const DATA_VERSION = 4;
 
   // origen: 'expediente' (archivo MD), 'angel' (lo dijo Angel), 'ejemplo' (falta confirmar), 'propio' (lo cambió el usuario en la app)
   const RULES = [
@@ -51,13 +51,16 @@
   const h = (precio, fecha, proveedor) => ({ precio, fecha, proveedor, estado: 'historico' });
   const a = (precio, nota) => ({ precio, fecha: '2026-12-27', proveedor: nota ? 'Dato de Angel · ' + nota : 'Dato de Angel', estado: 'angel' });
   const PRICES = [
-    { id: 'tubo21', cat: 'Tubos', nombre: 'Tubo rect. 2″×1″×1.5 mm', unidad: 'barra 6 m', kgm: 1.724, perim: 0.1524,
+    { id: 'tubo21', cat: 'Tubos', nombre: 'Tubo rect. 2″×1″×1.5 mm', unidad: 'barra 6 m', med: [50.8, 25.4, 1.5],
       hist: [h(40.2, '2026-09-07', 'Texas City Homecenter Chanchamayo'), h(55.2, '2026-10-06', 'Texas City Selva')],
       nota: 'Dos sedes con S/ 15 de diferencia; se usa el precio más reciente.' },
-    { id: 't4080', cat: 'Tubos', nombre: 'Tubo rect. 40×80×2 mm', unidad: 'barra 6 m', kgm: 3.642, perim: 0.24, hist: [h(84.2, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 't50100', cat: 'Tubos', nombre: 'Tubo rect. 50×100×2 mm', unidad: 'barra 6 m', kgm: 4.584, perim: 0.30, hist: [h(100.4, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 't4060', cat: 'Tubos', nombre: 'Tubo rect. 40×60×2 mm', unidad: 'barra 6 m', hist: [h(69.8, '2026-11-01', 'Expediente ago–nov 2026')] },
-    { id: 't4060b', cat: 'Tubos', nombre: 'Tubo rect. 40×60×1.5 mm', unidad: 'barra 6 m', hist: [h(48.8, '2026-11-01', 'Expediente ago–nov 2026')] },
+    { id: 't4080a', cat: 'Tubos', nombre: 'Tubo rect. 40×80×1.5 mm', unidad: 'barra 6 m', med: [40, 80, 1.5], opcional: true, hist: [] },
+    { id: 't4080b', cat: 'Tubos', nombre: 'Tubo rect. 40×80×1.8 mm', unidad: 'barra 6 m', med: [40, 80, 1.8], opcional: true, hist: [] },
+    { id: 't4080', cat: 'Tubos', nombre: 'Tubo rect. 40×80×2 mm', unidad: 'barra 6 m', med: [40, 80, 2], hist: [h(84.2, '2026-11-01', 'Expediente ago–nov 2026')] },
+    { id: 't50100b', cat: 'Tubos', nombre: 'Tubo rect. 50×100×1.8 mm', unidad: 'barra 6 m', med: [50, 100, 1.8], opcional: true, hist: [] },
+    { id: 't50100', cat: 'Tubos', nombre: 'Tubo rect. 50×100×2 mm', unidad: 'barra 6 m', med: [50, 100, 2], hist: [h(100.4, '2026-11-01', 'Expediente ago–nov 2026')] },
+    { id: 't4060', cat: 'Tubos', nombre: 'Tubo rect. 40×60×2 mm', unidad: 'barra 6 m', med: [40, 60, 2], hist: [h(69.8, '2026-11-01', 'Expediente ago–nov 2026')] },
+    { id: 't4060b', cat: 'Tubos', nombre: 'Tubo rect. 40×60×1.5 mm', unidad: 'barra 6 m', med: [40, 60, 1.5], hist: [h(48.8, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'tred', cat: 'Tubos', nombre: 'Tubo redondo 1½″ × 1.8 mm', unidad: 'barra 6 m', hist: [h(48, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'ang2', cat: 'Tubos', nombre: 'Ángulo 2″ × 1/8″', unidad: 'media barra', hist: [h(30.5, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'cal', cat: 'Coberturas', nombre: 'Calamina ondulada 0.80×3.60×0.30 mm', unidad: 'plancha', hist: [a(30)], nota: 'Ancho útil 0.70 m y traslape de 15 cm (en Ajustes).' },
@@ -69,7 +72,7 @@
     { id: 'anti', cat: 'Pintura', nombre: 'Anticorrosivo', unidad: 'galón', hist: [h(40.9, '2026-11-01', 'Expediente ago–nov 2026'), a(40)] },
     { id: 'esm', cat: 'Pintura', nombre: 'Esmalte / gloss Anypsa X3', unidad: 'galón', hist: [], nota: 'Angel dice que casi no se usa: solo para pintura de acabado.' },
     { id: 'thin', cat: 'Pintura', nombre: 'Thinner', unidad: 'galón', hist: [a(30)] },
-    { id: 'auto', cat: 'Fijación', nombre: 'Autoperforante 10 × 1″', unidad: 'ciento', hist: [h(9, '2026-11-01', 'R&A E.I.R.L.')] },
+    { id: 'auto', cat: 'Fijación', nombre: 'Autoperforante 10 × 1″', unidad: 'ciento', pres: [{ n: 'Caja de 500', q: 5 }, { n: 'Millar', q: 10 }], hist: [h(9, '2026-11-01', 'R&A E.I.R.L.')] },
     { id: 'torn', cat: 'Fijación', nombre: 'Tornillo para placa', unidad: 'millar', hist: [h(16.7, '2026-11-01', 'Expediente ago–nov 2026')] },
     { id: 'perno', cat: 'Fijación', nombre: 'Perno de expansión ½″ × 4″', unidad: 'und', hist: [a(0.8, 'S/ 80 el ciento')] },
     { id: 'apoyo', cat: 'Fijación', nombre: 'Placa de anclaje ¼″', unidad: 'placa', hist: [a(20)] },
@@ -88,13 +91,22 @@
   const EMPRESA = { nombre: 'Multiservicios Angel', ruc: '', telefono: '', direccion: 'San Carlos, La Merced, Chanchamayo', pie: 'Gracias por su confianza.' };
 
   const NEW_QUOTE = () => ({
-    cliente: '', telefono: '', lugar: '', trasZona: 'lm', trasMonto: null,
+    cliente: '', telefono: '', lugar: '', trasZona: 'lm', trasMonto: null, alcance: 'todo',
     soporte: 'postes', postes: 4, tipo: 'dos', largo: 6, ancho: 4, pend: 20, vuelo: 0.3,
     cubierta: 'ondulada', canaleta: 'si', canalM: 12, piso: 1, dif: 'media', pintura: 'normal',
     color: 'galv', factura: false, notas: '', estado: 'borrador', cobrado: null
   });
 
-  const api = { DATA_VERSION, RULES, PRICES, REF_JOBS, EMPRESA, NEW_QUOTE };
+  // Peso y superficie de un tubo rectangular a partir de sus medidas [lado, lado, espesor] en mm
+  const tuboDatos = med => {
+    const [a, b, e] = med;
+    return { kgm: Math.round((2 * (a + b) - 4 * e) * e * 7.85) / 1000, perim: Math.round(20 * (a + b)) / 10000 };
+  };
+  PRICES.forEach(p => { if (p.med) Object.assign(p, tuboDatos(p.med)); });
+  // Qué tubo va en cada parte del techo, si la cotización no dice otro
+  const TUBOS = { correas: 'tubo21', vigas: 't4080', postes: 't50100' };
+
+  const api = { DATA_VERSION, TUBOS, tuboDatos, RULES, PRICES, REF_JOBS, EMPRESA, NEW_QUOTE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCData = api;
 })(typeof window !== 'undefined' ? window : globalThis);

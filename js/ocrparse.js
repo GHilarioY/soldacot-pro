@@ -92,12 +92,92 @@
     return s;
   }
   function elegir(desc, prices) {
+    const tb = tubo(desc, prices);
+    if (tb) return tb;
     let best = null, score = 0;
     prices.forEach(p => { const s = puntaje(desc, p); if (s > score) { score = s; best = p; } });
     return score >= 3 ? { p: best, score } : { p: null, score };
   }
 
-  // Espesor del tubo: "50x100x1.8" → 1.8
+  // ---- Medidas de tubo "AxBxE" ----
+  // El lector confunde la x (o el *) con un 4 o un +: "50*100*1.8" sale "504100x1.8" o "54 100x1.8",
+  // "40*80*1.8" sale "40480x1.8" y "2*1*1.5" sale "24141.5". Se reparan solo si dan una medida conocida.
+  const PARES = [[2, 1], [1, 1], [3, 1], [3, 2], [4, 2], [2, 2], [3, 3], [4, 4], [1.5, 1.5], [40, 80], [50, 100], [40, 60], [20, 40], [25, 50], [30, 60],
+    [60, 120], [50, 150], [100, 200], [20, 20], [25, 25], [30, 30], [40, 40], [50, 50], [60, 60], [75, 75], [80, 80], [100, 100]];
+  const parOk = (a, b) => PARES.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const LADOS = [...new Set(PARES.flat().map(String))].sort((a, b) => b.length - a.length);
+  const SIN_CERO = { 5: '50', 4: '40', 6: '60', 8: '80', 2: '20', 3: '30' }; // "54100": se perdió el 0 de 50
+  function leerMedida(c) {
+    c = c.replace(/\$(?=\d)/g, '5').replace(/,/g, '.').replace(/[.]+$/, '');
+    if (!/^\d[\dx+.]*$/.test(c)) return null;
+    const hall = [];
+    const opcionesA = LADOS.map(a => [a, a, 0]).concat(Object.keys(SIN_CERO).map(k => [k, SIN_CERO[k], 1]));
+    for (const [leeA, A, perdido] of opcionesA) {
+      if (!c.startsWith(leeA)) continue;
+      let r = c.slice(leeA.length); const j1 = r[0];
+      if (!/[x4+]/.test(j1 || '')) continue;
+      r = r.slice(1);
+      for (const B of LADOS) {
+        if (!r.startsWith(B) || !parOk(+A, +B)) continue;
+        const r2 = r.slice(B.length), j2 = r2[0];
+        const conX = j1 === 'x' || j2 === 'x';
+        if (!r2) { if (j1 === 'x' && !perdido) hall.push({ a: +A, b: +B, e: null, pena: 0 }); continue; }
+        if (!/[x4+]/.test(j2)) continue;
+        const E = r2.slice(1);
+        if (!/^\d(\.\d{1,2})?$/.test(E) || +E < 0.4 || +E > 6) continue;
+        if (!conX && !/\./.test(E)) continue;
+        hall.push({ a: +A, b: +B, e: +E, pena: perdido + (conX ? 0 : 1) });
+      }
+    }
+    hall.sort((x, y) => x.pena - y.pena);
+    return hall[0] || null;
+  }
+  const txtMedida = m => m.a + 'x' + m.b + (m.e != null ? 'x' + m.e : '');
+  // Repara las medidas dentro de un texto ya normalizado
+  function medidas(t) {
+    const tk = String(t || '').replace(/([a-z])(?=[\d$]+[x4+]\d)/g, '$1 ').split(' ');
+    const numerico = x => /^[\d$][\dx+.,$]*$/.test(x);
+    const out = [];
+    for (let i = 0; i < tk.length; i++) {
+      let hecho = false;
+      for (let n = 3; n >= 1 && !hecho; n--) {
+        if (i + n > tk.length) continue;
+        const parte = tk.slice(i, i + n);
+        if (!parte.every(numerico)) continue;
+        const m = leerMedida(parte.join(''));
+        if (m && (n > 1 || txtMedida(m) !== parte[0].replace(/,/g, '.'))) { out.push(txtMedida(m)); i += n - 1; hecho = true; }
+        else if (m && n === 1) { out.push(parte[0]); hecho = true; }
+      }
+      if (!hecho) out.push(tk[i]);
+    }
+    return out.join(' ');
+  }
+
+  // Tubo por su medida exacta: cada espesor es un material distinto
+  const PULG = 25.4;
+  const aMm = v => (v <= 6 ? v * PULG : v);
+  const ES_TUBO = /\b(rect|rectangular|tubo|tub|lac|rectlac|cuadrado|cuad)\b|rect\s*lac/;
+  function tubo(desc, prices) {
+    const t = norm(desc);
+    const m = t.match(/(?:^|[^\d/.])(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?(?![\d/])/);
+    if (!m) return null;
+    const a = +m[1], b = +m[2], e = m[3] != null ? +m[3] : null;
+    if (!ES_TUBO.test(t) && !parOk(a, b)) return null;
+    const A = aMm(a), B = aMm(b);
+    const lados = prices.filter(p => p.med && ((Math.abs(p.med[0] - A) < 2 && Math.abs(p.med[1] - B) < 2) || (Math.abs(p.med[0] - B) < 2 && Math.abs(p.med[1] - A) < 2)));
+    if (e != null) {
+      const exacto = lados.find(p => Math.abs(p.med[2] - e) < 0.05);
+      if (exacto) return { p: exacto, score: 10 };
+      if (!ES_TUBO.test(t)) return null;
+      const pulg = a <= 6 && b <= 6;
+      const nombre = 'Tubo rect. ' + (pulg ? a + '″×' + b + '″' : a + '×' + b) + '×' + e + ' mm';
+      return { p: null, score: 0, nuevo: { nombre, med: [Math.round(A * 10) / 10, Math.round(B * 10) / 10, e] } };
+    }
+    if (!lados.length) return null;
+    const base = ['tubo21', 't4080', 't50100'];
+    return { p: lados.find(p => base.includes(p.id)) || lados[0], score: 8 };
+  }
+
   const espesor = s => { const m = norm(s).match(/\d+(?:\.\d+)?x\d+(?:\.\d+)?x(\d+(?:\.\d+)?)/); return m ? +m[1] : null; };
 
   // Unidad de venta del proveedor
@@ -145,19 +225,51 @@
     return { precio: P, nota: 'La boleta lo vende por ' + de + ' y tu material es por ' + unidad + ': revisa que el precio sea por la misma unidad.', ok: false };
   }
 
-  // Revisa la fila contra el material elegido: unidad y espesor
+  // ---- Presentaciones: un material puede venderse por ciento, por caja de 500, por millar... cada una con su precio ----
+  // Cuántas unidades sueltas trae la unidad del material (null si no se vende por cantidad)
+  function cuenta(unidad) {
+    const a = norm(unidad || '');
+    if (/ciento/.test(a)) return 100;
+    if (/millar/.test(a)) return 1000;
+    const c = a.match(/(?:caja|paquete|bolsa) de (\d+)/); if (c) return +c[1];
+    if (/^(und|unidad|unid|pieza|placa)\b/.test(a)) return 1;
+    return null;
+  }
+  const cuentaProv = up => !up ? null : up.u === 'paq' ? up.n : up.u === 'mil' ? 1000 : up.u === 'ciento' ? 100 : up.u === 'und' ? 1 : null;
+  const nombrePres = (up, n) => up.u === 'mil' ? 'Millar' : up.u === 'ciento' ? 'Ciento' : up.u === 'und' ? 'Unidad' : 'Caja de ' + n;
+  // ¿La boleta lo vende en otra presentación? Devuelve { n, q } (q = cuántas unidades del material trae)
+  function presentacion(up, p) {
+    const base = cuenta(p.unidad), lleva = cuentaProv(up);
+    if (!base || !lleva || lleva === base) return null;
+    const q = Math.round(lleva / base * 10000) / 10000;
+    const ya = (p.pres || []).find(x => Math.abs(x.q - q) < 1e-6);
+    return ya ? { n: ya.n, q: ya.q } : { n: nombrePres(up, lleva), q, nueva: true };
+  }
+
+  // Revisa la fila contra el material elegido: unidad y presentación
   function ajustar(f, p) {
-    f.avisos = []; f.revisar = false; f.grosor = false;
-    if (!p) { f.precio = f.precioProv; return f; }
-    const c = convertir(f.precioProv, f.up, p.unidad);
-    f.precio = c.precio == null ? null : r2(c.precio);
-    if (c.nota) f.avisos.push(c.nota);
-    if (!c.ok) f.revisar = true;
-    const e1 = espesor(f.desc), e2 = espesor(p.nombre);
-    if (e1 != null && e2 != null && Math.abs(e1 - e2) > 0.05) { f.avisos.push('Esta es de ' + e1 + ' mm y tu material es de ' + e2 + ' mm. Márcala solo si ahora usas la de ' + e1 + ' mm.'); f.grosor = true; }
+    f.avisos = []; f.notas = []; f.revisar = false; f.pres = null;
+    if (!p) {
+      f.precio = f.precioProv;
+      if (f.nuevo && f.matId === NUEVO) f.notas.push('No tienes este tubo en tu lista: se agrega como «' + f.nuevo.nombre + '» con este precio.');
+      else if (f.nuevo) f.notas.push('Este tubo no está en tu lista. Elige «Agregar ' + f.nuevo.nombre + '» para guardarlo.');
+      if (f.dudoso) f.avisos.push(f.leidos ? 'Revisa el precio: en esta línea leí «' + f.leidos + '» y no me cuadra cantidad × precio = total.' : 'Revisa el precio: puede ser el importe total y no el precio por unidad.');
+      return f;
+    }
+    const pz = presentacion(f.up, p);
+    if (pz) {
+      f.pres = pz; f.precio = f.precioProv;
+      f.notas.push('Se guarda como precio por ' + pz.n.toLowerCase() + (pz.nueva ? ' (presentación nueva)' : '') + '. Sale a ' + fmt(f.precioProv / pz.q) + ' ' + (/ciento|millar/.test(norm(p.unidad)) ? 'el ' : 'la ') + p.unidad + '; tu precio por ' + p.unidad + ' no cambia.');
+    } else {
+      const c = convertir(f.precioProv, f.up, p.unidad);
+      f.precio = c.precio == null ? null : r2(c.precio);
+      if (c.nota) (c.ok ? f.notas : f.avisos).push(c.nota);
+      if (!c.ok) f.revisar = true;
+    }
     if (f.dudoso) f.avisos.push(f.leidos ? 'Revisa el precio: en esta línea leí «' + f.leidos + '» y no me cuadra cantidad × precio = total.' : 'Revisa el precio: puede ser el importe total y no el precio por unidad.');
     return f;
   }
+  const NUEVO = '+nuevo';
 
   // Una línea suelta, en el formato "cant descripción precio total"
   function linea(line, prices) {
@@ -185,9 +297,11 @@
     let desc = t.slice(0, primero.i).replace(/s\/\.?\s*$/, '');
     if (lead) desc = desc.replace(/^\s*\d{1,4}\s+/, '');
     desc = desc.replace(/\b(und|unid|unidad|pza|pzas|pieza|piezas|uni)\b\.?/g, ' ').replace(/[|_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    desc = medidas(desc);
     if (desc.length < 3) return null;
     const m = elegir(desc, prices);
-    return { texto: line.trim(), desc, precioProv: r2(precio), precio: r2(precio), cant, dudoso, up: null, matId: m.p ? m.p.id : null, score: m.score };
+    const texto = [desc.toUpperCase(), cant != null ? 'cant. ' + cant : '', 'precio ' + (+precio).toFixed(2)].filter(Boolean).join(' · ');
+    return { texto, desc, precioProv: r2(precio), precio: r2(precio), cant, dudoso, up: null, matId: m.p ? m.p.id : null, score: m.score, nuevo: m.nuevo || null };
   }
 
   // Boleta con código entre corchetes: "[06393] RECT LAC 50*100*1.8" y la cantidad y precios en la línea de abajo
@@ -247,13 +361,14 @@
     desc = desc.replace(/^([^a-z0-9\s]*\S{0,1}[^a-z0-9\s]*\s+)+/, '').replace(/^[^a-z0-9]+/, '');
     // basura suelta al final de la línea (letras sueltas que deja una foto con fondo)
     desc = desc.replace(/(\s+\S{1,2})+\s*$/, '').trim();
+    desc = medidas(desc);
     if (!/[a-z]{3}/.test(desc) || !tokens.length) return null;
     const c = cuadrar(tokens);
     if (!c || !(c.precio > 0)) return null;
     c.leidos = tokens.join(' ');
     const mm = elegir(desc, prices);
     const leido = [desc.toUpperCase(), c.cant != null ? 'cant. ' + (+c.cant).toFixed(2) : '', up ? up.txt.toUpperCase() : '', 'precio ' + c.precio.toFixed(2), c.total != null ? 'total ' + c.total.toFixed(2) : ''].filter(Boolean).join(' · ');
-    return { texto: leido, desc, precioProv: r2(c.precio), precio: r2(c.precio), cant: c.cant, total: c.total, dudoso: !!c.dudoso, leidos: c.leidos, up: up && up.u !== 'und' ? up : up, matId: mm.p ? mm.p.id : null, score: mm.score };
+    return { texto: leido, desc, precioProv: r2(c.precio), precio: r2(c.precio), cant: c.cant, total: c.total, dudoso: !!c.dudoso, leidos: c.leidos, up, matId: mm.p ? mm.p.id : null, score: mm.score, nuevo: mm.nuevo || null };
   }
 
   // Línea con solo cantidad, unidad y precios (sin descripción)
@@ -303,11 +418,12 @@
         if (f) filas.push(f);
       }
     }
-    filas.forEach(f => ajustar(f, prices.find(p => p.id === f.matId)));
-    // por cada material se marca una sola línea: la más clara
+    filas.forEach(f => { if (!f.matId && f.nuevo) f.matId = NUEVO; ajustar(f, prices.find(p => p.id === f.matId)); });
+    // por cada material (y presentación) se marca una sola línea: la más clara
     const vistos = new Set(), peso = f => (f.dudoso ? 2 : 0) + (f.revisar ? 1 : 0);
-    filas.map((f, i) => [f, i]).filter(([f]) => f.matId && !f.grosor).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1])
-      .forEach(([f]) => { if (!vistos.has(f.matId)) { f.usar = true; vistos.add(f.matId); } });
+    const clave = f => f.matId === NUEVO ? 'n:' + f.nuevo.nombre : f.matId + '|' + (f.pres ? f.pres.n : '');
+    filas.map((f, i) => [f, i]).filter(([f]) => f.matId).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1])
+      .forEach(([f]) => { if (!vistos.has(clave(f))) { f.usar = true; vistos.add(clave(f)); } });
     filas.forEach(f => { f.usar = !!f.usar; });
     return filas;
   }
@@ -370,7 +486,7 @@
     return px;
   }
 
-  const api = { parse, norm, toNum, convertir, ajustar, textoVisible, fecha, recorte, binarizar, espesor };
+  const api = { parse, norm, toNum, convertir, ajustar, textoVisible, fecha, recorte, binarizar, espesor, medidas, leerMedida, tubo, presentacion, cuenta, NUEVO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SCOcr = api;
 })(typeof window !== 'undefined' ? window : globalThis);
