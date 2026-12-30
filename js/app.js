@@ -136,7 +136,7 @@
     const list = S.quotes.filter(q => (f.estado === 'todas' || q.estado === f.estado) && (!term || [q.cliente, q.lugar, q.codigo].join(' ').toLowerCase().includes(term)));
     const cobr = S.quotes.filter(q => q.cobrado != null && q.cobrado !== '');
     const muchas = S.quotes.length > 4;
-    return top(S.empresa.nombre || 'SoldaCot Pro', 'Cotizador de techos metálicos') +
+    return top(S.empresa.nombre || 'SoldaCot Pro', 'Cotizador de techos metálicos') + '<div class="cols"><div class="cmain">' +
       '<a class="btn primary block" href="#/nueva" style="min-height:58px;font-size:17px;margin-bottom:12px">' + svg(ICON.plus) + 'Nueva cotización</a>' +
       (pend ? '<a class="warn link" href="#/precios/falta">' + (pend === 1 ? 'Falta 1 precio' : 'Faltan ' + pend + ' precios') + ' por poner. Mientras falten, el total sale parcial. <b>Completar</b></a>' : '') +
       (S.quotes.length ? '<h2 style="margin:16px 0 8px">Tus cotizaciones</h2>' : '') +
@@ -144,9 +144,10 @@
         '<div class="chips">' + [['todas', 'Todas']].concat(ESTADOS).map(e => '<button class="pill' + (f.estado === e[0] ? ' on' : '') + '" data-act="festado" data-v="' + e[0] + '">' + e[1] + '</button>').join('') + '</div>' : '') +
       (S.quotes.length ? (list.length ? '<div class="card tight list">' + list.map(quoteRow).join('') + '</div>' : '<div class="card empty">No hay cotizaciones con ese filtro.</div>')
         : '<div class="card empty">Aún no hay cotizaciones. Toca <b>Nueva cotización</b>, pon el largo y el ancho, y ya ves cuánto cobrar.</div>') +
-      (cobr.length ? '<p class="muted small" style="margin-bottom:12px">Cobrado en ' + cobr.length + (cobr.length === 1 ? ' trabajo: ' : ' trabajos: ') + money(cobr.reduce((t, q) => t + (+q.cobrado || 0), 0)) + '</p>' : '') +
+      '</div><div class="cside">' + (cobr.length ? '<p class="muted small" style="margin-bottom:12px">Cobrado en ' + cobr.length + (cobr.length === 1 ? ' trabajo: ' : ' trabajos: ') + money(cobr.reduce((t, q) => t + (+q.cobrado || 0), 0)) + '</p>' : '') +
       det('ref', 'Trabajos de referencia', 'Precios cobrados antes, para comparar',
         '<div class="list">' + D.REF_JOBS.map(j => '<div class="it"><div class="grow"><div class="nm">' + esc(j.n) + '</div><div class="ds">' + esc(j.d) + ' · ' + esc(j.u) + '</div></div><div class="rt"><span class="money">' + money(j.p) + '</span></div></div>').join('') + '</div>') +
+      '</div></div>' +
       nav('home');
   }
   function quoteRow(q) {
@@ -219,7 +220,15 @@
     const parcial = c.pendientes.length > 0;
     return '<div><span class="lb">Cobras' + (parcial ? ' (parcial)' : '') + '</span><b class="money">' + money(c.total) + '</b></div>' +
       '<div><span class="lb">Te queda</span><b class="money ok">' + money(c.queda) + '</b></div>' +
-      (tab === 'enviar' ? '<button class="btn primary" data-act="pdf">PDF</button>' : '<button class="btn primary" data-act="tab" data-v="enviar">Proforma</button>');
+      (tab === 'enviar' ? '<button class="btn primary" data-act="pdf">PDF</button>' : '<button class="btn primary" data-act="tab" data-v="enviar">Proforma</button>') +
+      resumenPC(c);
+  }
+  // resumen que solo se ve en la versión de computadora (al lado del 3D)
+  function resumenPC(c) {
+    const cli = CALC.resumenCliente(c)[0], row = (n, m, ok) => '<div class="rr"><span>' + esc(n) + (ok === false ? ' <i>(falta precio)</i>' : '') + '</span><b class="money">' + money(m) + '</b></div>';
+    return '<div class="dres"><div class="rh">Lo que ve el cliente</div>' + row(c.soloMano ? 'Solo mano de obra' : 'A todo costo', cli.monto, cli.completo) +
+      '<div class="rh">Solo para ti</div>' + CALC.partidas(c).map(x => row(x.n.split(':')[0], x.monto, x.completo)).join('') +
+      (c.matCliente ? row('Materiales que compra el cliente', c.matCliente) : '') + '</div>';
   }
   async function editor() {
     const q = cur, c = calc(q);
@@ -237,8 +246,9 @@
     else if (tab === 'ganancia') body = tabGanancia(q, c);
     else body = await tabEnviar(q, c);
     return '<div class="top"><a class="back" href="#/" aria-label="Volver">' + svg(ICON.back) + '</a><div class="grow"><h1 id="htit">' + esc(q.cliente || (q.codigo ? 'Sin nombre' : 'Nueva cotización')) + '</h1><div class="sub" id="hsub">' + esc(sub(q)) + '</div></div></div>' +
-      fig + '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" data-act="tab" data-v="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>' +
-      body + '<div class="barsp"></div><div class="barra"><div class="in" id="barra">' + barra(c, q) + '</div></div>';
+      '<div class="ed"><aside class="eside">' + fig + '<div class="barra"><div class="in" id="barra">' + barra(c, q) + '</div></div></aside><section class="emain">' +
+      '<div class="tabs" role="tablist">' + tabs.map(t => '<button role="tab" data-act="tab" data-v="' + t[0] + '" class="' + (tab === t[0] ? 'on' : '') + '" aria-selected="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>' +
+      body + '<div class="barsp"></div></section></div>';
   }
   async function tabMedidas(q, c) {
     const u = await Promise.all([photoURL(q.fotos && q.fotos.croquis), photoURL(q.fotos && q.fotos.antes)]);
@@ -415,7 +425,7 @@
       '<span class="btn sm primary" aria-hidden="true">Foto</span><input type="file" accept="image/*" data-act-file="ocr" class="sr" aria-label="Foto de la cotización del proveedor"></label>' +
       '<input class="input" data-filter="q" value="' + esc(f.q) + '" placeholder="Buscar material" style="margin-bottom:10px" aria-label="Buscar material">' +
       '<div class="chips">' + cats.map(c => '<button class="pill' + (f.cat === c ? ' on' : '') + '" data-act="cat" data-v="' + esc(c) + '">' + esc(c) + (c === 'Faltan' ? ' (' + pendPrices() + ')' : '') + '</button>').join('') + '</div>' +
-      '<div class="card tight list">' + (list.length ? list.map(priceRow).join('') : '<div class="empty">Nada con ese filtro.</div>') + '</div>' +
+      '<div class="card tight list plist">' + (list.length ? list.map(priceRow).join('') : '<div class="empty">Nada con ese filtro.</div>') + '</div>' +
       '<details class="card"><summary style="cursor:pointer;font-weight:600">Agregar otro material</summary><div style="margin-top:12px">' +
       '<label class="field"><span>Nombre</span><input class="input" id="nm-n" placeholder="Ej.: Platina 1″ × 1/8″"></label>' +
       '<div class="grid2"><label class="field"><span>Categoría</span><select class="input" id="nm-c">' + [...new Set(S.prices.map(p => p.cat))].map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
@@ -566,7 +576,8 @@
   function settings() {
     const e = S.empresa, grupos = [...new Set(S.rules.map(r => r.grupo))];
     const ej = S.rules.filter(r => r.origen === 'ejemplo').length;
-    return top('Ajustes', 'Tu taller y cómo se calcula') +
+    const vp = vistaPref();
+    return top('Ajustes', 'Tu taller y cómo se calcula') + '<div class="cols"><div class="cmain">' +
       '<div class="card">' + [['nombre', 'Nombre comercial'], ['telefono', 'Teléfono'], ['direccion', 'Dirección']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('') +
       det('emp', 'Más datos del taller', 'RUC y frase al pie de la proforma', [['ruc', 'RUC'], ['pie', 'Frase al pie de la proforma']].map(f => '<label class="field"><span>' + f[1] + '</span><input class="input" data-emp="' + f[0] + '" value="' + esc(e[f[0]]) + '"></label>').join('')) +
       '<p class="muted small">Se guardan solos y salen en cada proforma.</p></div>' +
@@ -574,17 +585,29 @@
       grupos.map(g => { const rs = S.rules.filter(r => r.grupo === g), n = rs.filter(r => r.origen === 'ejemplo').length;
         return det('g-' + g, g, rs.length + (rs.length === 1 ? ' regla' : ' reglas') + (n ? ' · ' + n + ' de ejemplo' : ''), rs.map(r =>
           '<div class="rule"><div class="grow"><div>' + esc(r.label) + '</div>' + (r.origen === 'ejemplo' ? '<div style="margin-top:4px">' + chip('ejemplo') + '</div>' : '') + '</div><input inputmode="decimal" data-rule="' + r.id + '" value="' + (r.value == null ? '' : r.value) + '" placeholder="—" aria-label="' + esc(r.label) + '"><span class="u">' + esc(r.unit) + '</span></div>').join('')); }).join('') +
+      '</div><div class="cside">' +
+      '<div class="card"><b>Vista</b><p class="muted small" style="margin:2px 0 10px">Automática usa la versión de computadora en pantallas grandes y la de celular en el teléfono.</p>' +
+      '<div class="seg">' + [['auto', 'Automática'], ['cel', 'Celular'], ['pc', 'Computadora']].map(o => '<button type="button" data-act="vista" data-v="' + o[0] + '" class="' + (vp === o[0] ? 'on' : '') + '" aria-pressed="' + (vp === o[0]) + '">' + o[1] + '</button>').join('') + '</div></div>' +
       det('opc', 'Copia de seguridad y más', 'Guardar o restaurar tus datos',
-        '<p class="muted" style="margin-bottom:10px">Todo se guarda solo en este celular. Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
+        '<p class="muted" style="margin-bottom:10px">Todo se guarda solo en este equipo (celular o computadora). Haz una copia de vez en cuando, o para pasar los datos a otro equipo.</p>' +
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
-        '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este celular</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.2 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+        '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.3 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '</div></div>' +
       nav('set');
   }
 
+  // ---------- versión celular / computadora ----------
+  const MQ = window.matchMedia ? window.matchMedia('(min-width: 1000px)') : { matches: false };
+  function vistaPref() { try { return localStorage.getItem('sc-vista') || 'auto'; } catch (e) { return 'auto'; } }
+  const esPC = () => vistaPref() === 'pc' || (vistaPref() === 'auto' && MQ.matches);
+  function aplicarVista() { document.documentElement.classList.toggle('desk', esPC()); }
+  if (MQ.addEventListener) MQ.addEventListener('change', () => { aplicarVista(); render(); });
+
   // ---------- enrutador ----------
   async function render() {
+    aplicarVista();
     const h = location.hash.replace(/^#\/?/, '').split('/');
     const r = h[0] || '';
     let html;
@@ -598,6 +621,8 @@
     else if (r === 'leer') html = leerView();
     else if (r === 'ajustes') html = settings();
     else { cur = null; tab = 'medidas'; v3on = false; html = home(); }
+    // en computadora el menú lateral está siempre a mano
+    if (esPC() && html.indexOf('<nav class="nav"') < 0) html += nav(r === 'precios' || r === 'leer' ? 'prices' : r === 'ajustes' ? 'set' : 'home');
     closeViewer();
     $app.innerHTML = html;
     if ((r === 'cot' || r === 'nueva') && v3on && cur) mount3d(cur);
@@ -627,6 +652,7 @@
     switch (a) {
       case 'tab': tab = t.dataset.v; await render(); { const tb = $app.querySelector('.tabs'); if (tb && tb.getBoundingClientRect().top < 0) tb.scrollIntoView(); } break;
       case 'fig': v3on = t.dataset.v === '1'; render(); break;
+      case 'vista': try { localStorage.setItem('sc-vista', t.dataset.v); } catch (e2) { /* nada */ } render(); toast(t.dataset.v === 'auto' ? 'Vista automática' : t.dataset.v === 'pc' ? 'Vista de computadora' : 'Vista de celular'); break;
       case 'verDet': verDet = !verDet; render(); break;
       case 'color': q.color = t.dataset.v; touch(); if (viewer) viewer.build(v3data(q));
         $app.querySelectorAll('.swatch').forEach(s => { const on = s.dataset.v === q.color; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on); }); break;

@@ -201,3 +201,49 @@ details.more .list .it { padding-left: 0; padding-right: 0; }
 .gr1 { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .field.last { margin-bottom: 0; }
 .card .rule:last-child { border-bottom: 0; }
+
+/* v2.3 · versión de computadora (html.desk). La de celular no cambia. */
+.dres, .cols > .cside:empty { display: none; }
+html.desk body { font-size: 15.5px; }
+html.desk #app { max-width: 1320px; margin: 0 0 0 232px; padding: 0 40px 48px; }
+html.desk .nav { top: 0; bottom: 0; right: auto; width: 232px; height: auto; padding: 22px 14px; border-top: 0; border-right: 1px solid var(--line); display: block; }
+html.desk .nav .in { display: flex; flex-direction: column; gap: 4px; max-width: none; }
+html.desk .nav .in::before { content: 'SoldaCot Pro'; font-size: 18px; font-weight: 700; color: var(--ink); padding: 2px 12px 20px; letter-spacing: -0.01em; }
+html.desk .nav a { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 11px 12px; border-radius: 10px; font-size: 14.5px; color: var(--soft); }
+html.desk .nav a:hover { background: var(--gry-b); }
+html.desk .nav a.on { background: var(--blue-l); color: var(--blue); }
+html.desk .top { position: static; padding: 26px 0 18px; }
+html.desk h1 { font-size: 26px; }
+html.desk .toast { bottom: 28px; left: calc(50% + 116px); }
+html.desk .foot { left: 232px; }
+html.desk .foot .in { max-width: 760px; }
+html.desk .footsp { height: 90px; }
+/* dos columnas: contenido y panel lateral */
+html.desk .cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+html.desk .cside { position: sticky; top: 20px; }
+/* cotización: formulario a la izquierda, dibujo o 3D y totales a la derecha */
+html.desk .ed { display: grid; grid-template-columns: minmax(0, 1fr) minmax(420px, 46%); gap: 28px; align-items: start; }
+html.desk .emain { order: 1; min-width: 0; }
+html.desk .eside { order: 2; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+html.desk .fig .v3 canvas { height: 420px; }
+html.desk #dib svg { max-height: 380px; }
+html.desk .barsp { display: none; }
+html.desk .barra { position: static; border-radius: var(--r); padding: 16px 18px; box-shadow: none; }
+html.desk .barra .in { max-width: none; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+html.desk .barra b { font-size: 22px; }
+html.desk .barra .btn { grid-column: 1 / -1; justify-self: stretch; }
+html.desk .dres { display: block; grid-column: 1 / -1; border-top: 1px solid rgba(255,255,255,.15); padding-top: 10px; font-size: 13.5px; }
+html.desk .dres .rh { font-size: 11.5px; color: #AFC0CF; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
+html.desk .dres .rr { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+html.desk .dres .rr b { font-size: 13.5px; font-weight: 600; }
+html.desk .dres i { color: #F2C77B; font-style: normal; }
+html.desk .tabs button { font-size: 14px; min-height: 42px; }
+html.desk .photos { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+/* precios en dos columnas */
+html.desk .plist { display: grid; grid-template-columns: 1fr 1fr; }
+html.desk .plist .it { border-top: 1px solid var(--line); }
+html.desk .plist .it:nth-child(-n+2) { border-top: 0; }
+html.desk .plist .it:nth-child(odd) { border-right: 1px solid var(--line); }
+html.desk .plist .empty { grid-column: 1 / -1; }
+html.desk .list .it.tap:hover { background: #FAFBFC; }
+@media (min-width: 1500px) { html.desk .cols { grid-template-columns: minmax(0, 1fr) 420px; } }
