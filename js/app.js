@@ -381,7 +381,7 @@
     closeViewer();
     const el = document.getElementById('v3c'); if (!el) return;
     try { viewer = new window.SCViewer(el); }
-    catch (e) { document.getElementById('nogl').innerHTML = '<div class="warn">Este celular no pudo abrir la vista 3D. El cálculo y la proforma funcionan igual.</div>'; el.parentNode.style.display = 'none'; return; }
+    catch (e) { document.getElementById('nogl').innerHTML = '<div class="warn">Este equipo no pudo abrir la vista 3D. El cálculo y la proforma funcionan igual.</div>'; el.parentNode.style.display = 'none'; return; }
     viewer.autoRot = v3opt.auto; viewer.setLight(v3opt.luz);
     viewer.build(v3data(q));
   }
