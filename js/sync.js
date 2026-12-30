@@ -287,5 +287,18 @@
       });
     } catch (e) { return null; }
   }
-  root.SCSync = { conectar, entrar, salir, arrancar, foto, codigo, info, _juntar: { juntarPrecios, juntarReglas, juntarEmpresa } };
+  // Enlace corto para el cliente: lo que ve en la proforma, en enlaces/{id}. Cualquiera con el enlace lo abre,
+  // pero nadie puede listar los enlaces ni ver los datos del taller. Sin señal o sin sesión devuelve false.
+  async function publicar(id, obj) {
+    if (!listo() || !navigator.onLine) return false;
+    const plazo = new Promise(r => setTimeout(() => r(false), 9000));
+    const subida = F.setDoc(F.doc(fs, 'enlaces', id), { j: JSON.stringify(obj), t: Date.now(), por: st.email, taller: T }).then(() => true, () => false);
+    return Promise.race([subida, plazo]);
+  }
+  // Al borrar la cotización, su enlace deja de mostrar la proforma.
+  async function retirar(id) {
+    if (!listo() || !id) return;
+    try { await F.setDoc(F.doc(fs, 'enlaces', id), { j: '', del: true, t: Date.now(), por: st.email, taller: T }); } catch (e) { /* nada */ }
+  }
+  root.SCSync = { conectar, entrar, salir, arrancar, foto, codigo, info, publicar, retirar, _juntar: { juntarPrecios, juntarReglas, juntarEmpresa } };
 })(window);

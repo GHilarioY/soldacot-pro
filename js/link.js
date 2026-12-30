@@ -11,5 +11,10 @@
     if (t.slice(0, 3) !== 'p1.') return null;
     try { return JSON.parse(new TextDecoder().decode(unb64u(t.slice(3)))); } catch (e) { return null; }
   }
-  root.SCLink = { encode, decode };
+  // Código corto al azar para el enlace (10 letras y números: imposible de adivinar)
+  function id() {
+    const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', b = new Uint8Array(10);
+    crypto.getRandomValues(b); return Array.from(b, x => A[x % A.length]).join('');
+  }
+  root.SCLink = { encode, decode, id };
 })(window);

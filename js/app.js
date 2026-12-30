@@ -418,10 +418,10 @@
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
   }
 
-  // Enlace para el cliente: solo lo que ve en la proforma (sin costos internos), dentro del mismo enlace
-  function enlace3d(q) {
+  // Enlace para el cliente: solo lo que ve en la proforma (sin costos internos)
+  function datosCliente(q) {
     const c = calc(q), e = S.empresa || {};
-    const p = {
+    return {
       v: 1, e: { n: e.nombre || '', d: e.direccion || '', t: e.telefono || '' }, k: q.codigo || '', cl: q.cliente || '', lu: q.lugar || '',
       f: String(q.editado || q.creado || new Date().toISOString()).slice(0, 10),
       s: { largo: +q.largo, ancho: +q.ancho, vuelo: +q.vuelo, pend: +q.pend, tipo: q.tipo, soporte: q.soporte, postes: +q.postes, cubierta: q.cubierta, color: q.color,
@@ -430,14 +430,33 @@
       ig: q.factura ? S.R.igv : 0, st: q.factura ? c.subtotal : null, iv: q.factura ? c.igv : null,
       ad: c.adelanto, sa: c.adelanto == null ? null : c.saldo, ap: c.adelanto == null ? null : fmtP(c.adelantoP), va: c.validez || null, n: q.notas || '', r: c.incompleto ? 1 : 0
     };
-    return new URL('ver.html', location.href.split('#')[0]).href + '#' + window.SCLink.encode(p);
   }
-  function wa3dLink(q) {
+  const verURL = () => new URL('ver.html', location.href.split('#')[0]).href;
+  // Enlace corto (la proforma se guarda en la nube con un código). Sin señal o sin la regla en Firestore: enlace largo.
+  async function enlace3d(q) {
+    const p = datosCliente(q);
+    if (window.SCSync && SCSync.publicar) {
+      if (!q.enlace) { q.enlace = window.SCLink.id(); touch(); }
+      if (await SCSync.publicar(q.enlace, p)) return verURL() + '#c=' + q.enlace;
+    }
+    toast('No se pudo guardar en la nube: va el enlace largo');
+    return verURL() + '#' + window.SCLink.encode(p);
+  }
+  async function wa3dLink(q) {
     const d = String(q.telefono || '').replace(/\D/g, '');
     const phone = d.length === 9 && d[0] === '9' ? '51' + d : (d.length >= 11 ? d : '');
     const txt = 'Hola' + (q.cliente ? ' ' + q.cliente : '') + ', le envío la proforma ' + q.codigo + ' de ' + (S.empresa.nombre || 'nuestro taller') +
-      '. En este enlace puede ver su techo en 3D, girarlo y ver el monto:\n\n' + enlace3d(q);
+      '. En este enlace puede ver su techo en 3D, girarlo y ver el monto:\n' + await enlace3d(q);
     return 'https://wa.me/' + phone + '?text=' + encodeURIComponent(txt);
+  }
+  // La ventana se abre al tocar (si no, el celular la bloquea) y recibe la dirección cuando el enlace está listo
+  async function abrirLuego(hacer) {
+    let win = null; try { win = window.open('', '_blank'); } catch (e) { win = null; }
+    if (win) { try { win.document.title = 'Abriendo…'; win.document.body.innerHTML = '<p style="font:16px system-ui;padding:24px;color:#5B6875">Preparando el enlace…</p>'; } catch (e) { /* nada */ } }
+    let url = null;
+    try { url = await hacer(); } catch (e) { url = null; }
+    if (!url) { if (win) win.close(); return; }
+    if (win) { try { win.opener = null; } catch (e) { /* nada */ } win.location.replace(url); } else location.href = url;
   }
 
   // ---------- PRECIOS ----------
@@ -621,7 +640,7 @@
         '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="export">Guardar copia</button><label class="btn">Restaurar copia<input type="file" accept="application/json,.json" data-act-file="import" class="sr"></label></div>' +
         '<button class="btn block" data-act="resetRules" style="margin-bottom:10px">Volver las reglas a los valores iniciales</button>' +
         '<button class="btn block danger" data-act="wipe">Borrar todos los datos de este equipo</button>') +
-      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.6 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
+      '<p class="muted small" style="margin:14px 0">SoldaCot Pro v2.6.1 · funciona sin internet una vez abierto. Para tenerlo como app: menú del navegador › Agregar a la pantalla principal.</p>' +
       '</div></div>' +
       nav('set');
   }
@@ -697,15 +716,22 @@
         await navigator.share({ files: [file], title: 'Proforma ' + q.codigo });
       } catch (err) { if (err && err.name !== 'AbortError') toast('No se pudo compartir; usa Descargar PDF'); } break;
       case 'wa': await ensureSaved(); window.open(waLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
-      case 'wa3d': await ensureSaved(); window.open(wa3dLink(q), '_blank', 'noopener'); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
-      case 'copy3d': await ensureSaved(); try { await navigator.clipboard.writeText(enlace3d(q)); toast('Enlace 3D copiado'); } catch (err) { toast('No se pudo copiar; usa Enviar enlace 3D'); } break;
-      case 'ver3d': await ensureSaved(); window.open(enlace3d(q), '_blank', 'noopener'); break;
-      case 'dup': { await ensureSaved(); const n = JSON.parse(JSON.stringify(q)); n.id = uid(); n.codigo = await nextCode(); n.creado = new Date().toISOString(); n.editado = n.creado; n.estado = 'borrador'; n.cobrado = null; n.fotos = { croquis: null, antes: null, despues: null };
+      case 'wa3d': await abrirLuego(async () => { await ensureSaved(); return wa3dLink(q); }); if (q.estado === 'borrador') { q.estado = 'enviada'; touch(); const s = document.getElementById('hsub'); if (s) s.textContent = sub(q); } break;
+      case 'copy3d': {
+        const listo = (async () => { await ensureSaved(); return enlace3d(q); })();
+        try {
+          if (window.ClipboardItem && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': listo.then(u => new Blob([u], { type: 'text/plain' })) })]);
+          else await navigator.clipboard.writeText(await listo);
+          toast('Enlace 3D copiado');
+        } catch (err) { try { await navigator.clipboard.writeText(await listo); toast('Enlace 3D copiado'); } catch (err2) { toast('No se pudo copiar; usa Enviar enlace 3D'); } }
+        break; }
+      case 'ver3d': await abrirLuego(async () => { await ensureSaved(); return enlace3d(q); }); break;
+      case 'dup': { await ensureSaved(); const n = JSON.parse(JSON.stringify(q)); n.id = uid(); n.codigo = await nextCode(); n.creado = new Date().toISOString(); n.editado = n.creado; n.estado = 'borrador'; n.cobrado = null; n.enlace = null; n.fotos = { croquis: null, antes: null, despues: null };
         await DB.saveQuote(n); S.quotes.unshift(n); tab = 'medidas'; location.hash = '#/cot/' + n.id; toast('Copia ' + n.codigo + ' creada'); break; }
       case 'del': if (!q.codigo) { cur = null; location.hash = '#/'; break; }
         if (confirm('¿Eliminar la cotización ' + q.codigo + ' y sus fotos? No se puede deshacer.')) {
           clearTimeout(saveT); await Promise.all(Object.values(q.fotos || {}).filter(Boolean).map(id => DB.delPhoto(id)));
-          await DB.delQuote(q.id); S.quotes = S.quotes.filter(x => x !== q); cur = null; location.hash = '#/'; toast('Cotización eliminada'); } break;
+          if (q.enlace && window.SCSync && SCSync.retirar) SCSync.retirar(q.enlace); await DB.delQuote(q.id); S.quotes = S.quotes.filter(x => x !== q); cur = null; location.hash = '#/'; toast('Cotización eliminada'); } break;
       case 'festado': filtro.estado = t.dataset.v; render(); break;
       case 'cat': filtro.cat = t.dataset.v; filtro.open = null; if (location.hash !== '#/precios') location.hash = '#/precios'; else render(); break;
       case 'openPrice': if (e.target.closest('button,input,label')) break; filtro.open = filtro.open === t.dataset.id ? null : t.dataset.id; render(); break;

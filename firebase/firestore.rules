@@ -14,6 +14,14 @@ service cloud.firestore {
     match /talleres/{taller}/{documento=**} {
       allow read, write: if permitido();
     }
+    // Enlaces de proforma para el cliente: cualquiera con el enlace abre ese documento,
+    // pero nadie puede listarlos. Solo las cuentas del taller los crean o cambian.
+    match /enlaces/{id} {
+      allow get: if true;
+      allow create, update: if permitido()
+        && request.resource.data.j is string
+        && request.resource.data.j.size() < 20000;
+    }
     // Todo lo demás queda cerrado.
   }
 }

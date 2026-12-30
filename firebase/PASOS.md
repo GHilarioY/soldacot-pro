@@ -6,6 +6,7 @@
 3. Firestore Database › Crear base de datos › modo producción › ubicación `us-central1` (no se puede cambiar después).
 4. Firestore Database › Reglas › pegar el contenido de `firestore.rules` con los dos correos reales › Publicar.
    Mientras no se publiquen estas reglas, nadie puede entrar (la app dirá "no tiene permiso").
+   Las reglas incluyen los enlaces cortos para el cliente (colección enlaces): sin ellas la app manda el enlace largo.
 5. Configuración del proyecto › Tus apps › App web (`</>`) › registrar "SoldaCot Pro" (sin Hosting) › copiar `firebaseConfig`.
 6. Pegar ese `firebaseConfig` en `js/firebase-config.js` (`window.SC_FIREBASE = { ... }`) y publicar la app.
 7. En cada equipo: Ajustes › "Tus datos en todos tus equipos" › Entrar con Google.

@@ -64,9 +64,32 @@
     });
   }
 
-  function iniciar() {
+  // Enlace corto (#c=código): la proforma se lee de la nube del taller, solo ese documento.
+  async function deLaNube(id) {
+    const C = window.SC_FIREBASE; if (!C || !/^[A-Za-z0-9]{6,24}$/.test(id)) return null;
+    const url = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(C.projectId) + '/databases/(default)/documents/enlaces/' + id + '?key=' + encodeURIComponent(C.apiKey);
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetch(url, { cache: 'no-store' });
+        if (r.status === 404 || r.status === 403) return null;
+        if (r.ok) { const d = await r.json(), f = d.fields || {}; const j = f.j && f.j.stringValue; return j ? JSON.parse(j) : null; }
+      } catch (e) { /* sin señal: se intenta de nuevo */ }
+      await new Promise(res => setTimeout(res, 1500));
+    }
+    return undefined;
+  }
+  let vuelta = 0;
+  async function iniciar() {
+    const mia = ++vuelta;
     if (viewer) { try { viewer.dispose(); } catch (e) { /* nada */ } viewer = null; }
-    const p = window.SCLink.decode(location.hash);
+    const h = location.hash.replace(/^#/, '');
+    let p;
+    if (h.slice(0, 2) === 'c=') {
+      p = await deLaNube(h.slice(2));
+      if (mia !== vuelta) return;
+      if (p === undefined) { app.innerHTML = '<p class="vacio">No se pudo cargar la proforma. Revisa tu conexión a internet y vuelve a abrir el enlace.</p>'; return; }
+      if (!p) { app.innerHTML = '<p class="vacio">Esta proforma ya no está disponible. Pide que te la envíen de nuevo.</p>'; return; }
+    } else p = window.SCLink.decode(h);
     if (!p) { app.innerHTML = '<p class="vacio">Este enlace está incompleto. Pide que te lo envíen de nuevo.</p>'; return; }
     pintar(p);
   }
